@@ -6,14 +6,7 @@ exclude-dev = false
 
 [advisories]
 db-urls = ["https://github.com/RustSec/advisory-db"]
-# Proposed maintenance-only exceptions, pending release-owner approval.
-# Chrono is also required by SQLx and totp-rs; replacing the time stack needs
-# independent scheduling/database compatibility work. Review by 2026-12-31.
-# These advisories report discontinued maintenance, not known vulnerabilities.
-ignore = [
-    { id = "RUSTSEC-2026-0543", reason = "chrono maintenance status only; no patched release exists; review time-stack migration by 2026-12-31" },
-    { id = "RUSTSEC-2026-0555", reason = "chrono-tz maintenance status only; no patched release exists; review time-stack migration by 2026-12-31" },
-]
+ignore = []
 
 [bans]
 multiple-versions = "allow"

@@ -18,14 +18,14 @@ pub(crate) struct Delivery {
     pub(crate) attempts: i32,
     pub(crate) is_fallback: bool,
     pub(crate) error: Option<String>,
-    pub(crate) created_at: DateTime<Utc>,
-    pub(crate) sent_at: Option<DateTime<Utc>>,
+    pub(crate) created_at: Timestamp,
+    pub(crate) sent_at: Option<Timestamp>,
     pub(crate) message: String,
     pub(crate) has_title: bool,
     #[serde(skip)]
     pub(crate) payload: Value,
     #[serde(skip)]
-    pub(crate) event_created_at: DateTime<Utc>,
+    pub(crate) event_created_at: Timestamp,
 }
 pub(crate) const DELIVERY_SELECT:&str="SELECT d.id,d.event_id,e.route_id,d.channel_id,c.name AS channel_name,c.kind AS channel_kind,r.name AS route_name,r.icon AS route_icon,e.title,e.tags,NULLIF(BTRIM(r.required_tag),'') AS route_tag,d.status,d.attempts,d.is_fallback,d.error,d.created_at,d.sent_at,e.message,FALSE AS has_title,COALESCE(e.rendered_payload,e.payload) AS payload,e.created_at AS event_created_at";
 #[derive(Deserialize, Default)]
@@ -34,8 +34,8 @@ pub(crate) struct DeliveryQuery {
     pub(crate) channel_id: Option<Uuid>,
     pub(crate) route_id: Option<Uuid>,
     pub(crate) event_id: Option<Uuid>,
-    pub(crate) from: Option<DateTime<Utc>>,
-    pub(crate) to: Option<DateTime<Utc>>,
+    pub(crate) from: Option<Timestamp>,
+    pub(crate) to: Option<Timestamp>,
     pub(crate) group_events: Option<bool>,
     pub(crate) search: Option<String>,
     pub(crate) tag: Option<String>,
@@ -76,7 +76,7 @@ pub(crate) fn normalize_delivery_filter(
     if let Some(period) = filter.period.as_deref().filter(|p| !p.is_empty()) {
         let duration = monitoring_period(period)
             .ok_or_else(|| err(StatusCode::BAD_REQUEST, "Invalid monitoring period"))?;
-        let to = Utc::now();
+        let to = Timestamp::now();
         let from = to - duration;
         filter.from = Some(filter.from.map(|old| old.max(from)).unwrap_or(from));
         filter.to = Some(filter.to.map(|old| old.min(to)).unwrap_or(to));
