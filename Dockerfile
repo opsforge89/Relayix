@@ -43,15 +43,20 @@ RUN git init . \
     && git fetch --depth 1 origin c42925fe59dcbbe275433e9173962fce5f48cc6a \
     && git checkout --detach FETCH_HEAD \
     && test "$(git rev-parse HEAD)" = c42925fe59dcbbe275433e9173962fce5f48cc6a \
+    && git fetch --depth 1 origin refs/tags/v1.14.4-lx.40:refs/tags/v1.14.4-lx.40 \
+    && test "$(git rev-parse 'v1.14.4-lx.40^{commit}')" = c42925fe59dcbbe275433e9173962fce5f48cc6a \
     && git submodule update --init --depth 1 -- submodules/utls submodules/sing-tun submodules/wireguard-go submodules/gvisor
 RUN mkdir -p /out && go build -mod=readonly -trimpath \
     -tags with_utls,with_xhttp,with_purego,badlinkname,tfogo_checklinkname0 \
     -ldflags '-X github.com/sagernet/sing-box/constant.Version=1.14.4-lx.40 -checklinkname=0 -s -w -buildid=' \
-    -o /out/sing-box-lx ./cmd/sing-box
+    -o /out/sing-box-lx ./cmd/sing-box \
+    && go version -m /out/sing-box-lx > /out/build-info.txt \
+    && awk '$1 == "mod" && $2 == "github.com/sagernet/sing-box" && $3 == "v1.14.4-lx.40" { found=1 } END { exit !found }' /out/build-info.txt
 COPY scripts/package_proxy_sources.py /package_proxy_sources.py
 COPY transport/licenses/sing-box-lx/COPYING /proxy-COPYING
 RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/* \
     && python3 /package_proxy_sources.py /source /go/pkg/mod /out/licenses/sing-box-lx /proxy-COPYING
+RUN cp /out/build-info.txt /out/licenses/sing-box-lx/BUILDINFO.txt
 
 FROM python:3.15.2-slim-trixie AS runtime
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
