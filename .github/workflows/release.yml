@@ -19,6 +19,9 @@ jobs:
       contents: read
   publish:
     needs: verify
+    outputs:
+      published: ${{ steps.release.outputs.publish }}
+      version: ${{ steps.release.outputs.version }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -118,3 +121,27 @@ jobs:
             gh release create "$tag" --verify-tag --prerelease --title "Relayix $VERSION Beta" --generate-notes
           fi
           gh release upload "$tag" compose.yaml relayix.env.example --clobber
+  notify:
+    if: always() && github.ref == 'refs/heads/main'
+    needs: [verify, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Notify the configured Telegram chat
+        continue-on-error: true
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.RELEASE_TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.RELEASE_TELEGRAM_CHAT_ID }}
+          RELEASE_VERSION: ${{ needs.publish.outputs.version || needs.verify.outputs.version }}
+          RELEASE_PUBLISHED: ${{ needs.publish.outputs.published }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+          PUBLISH_RESULT: ${{ needs.publish.result }}
+          RELEASE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RELEASE_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: python3 scripts/notify_release.py

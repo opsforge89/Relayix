@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.1 Beta — 2026-11-30
+
+- Add optional Telegram notifications for release pipeline results.
+
 ## 0.15.0 Beta — 2026-11-30
 
 - Add support for a new proxy.
