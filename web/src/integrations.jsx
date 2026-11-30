@@ -1,5 +1,6 @@
 import React,{useState} from 'react';
 import {Webhook, Plug} from 'lucide-react';
+import {telegramProxyConfig} from './telegramProxy.js';
 
 export const groups = [
  {name:'Chat & Messaging', kinds:['telegram','slack','discord','teams','google_chat','matrix','mattermost','rocket_chat']},
@@ -56,7 +57,10 @@ function proxyFields(kind,config={}) {
  return fields;
 }
 export const fieldsFor=(kind,config={})=>[...(kind==='mattermost'?mattermostFields(config):(integrations[kind]?.fields||webhookFields)),...proxyFields(kind,config)];
-export const configFor=(kind,seed={})=>({...Object.fromEntries(fieldsFor(kind,seed).map(f=>[f.key,f.value||''])),...seed});
+export const configFor=(kind,seed={})=>{
+ const config=kind==='telegram'?telegramProxyConfig(seed):seed;
+ return {...Object.fromEntries(fieldsFor(kind,config).map(f=>[f.key,f.value||''])),...config};
+};
 export const channelMethod=channel=>{
  const label=integrations[channel.kind]?.label||channel.kind,cfg=channel.config||{};
  if(channel.kind==='mattermost')return cfg.mode==='bot'?`${label} · Bot API · ${cfg.target==='direct'?'DM '+(cfg.recipient||''):'Channel'}`:`${label} · Webhook`;

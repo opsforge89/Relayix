@@ -185,9 +185,20 @@ pub(crate) fn restore_masked(
     kind: &str,
     old_kind: &str,
 ) -> Result<()> {
+    let mut draft = if kind == "telegram" {
+        proxy::telegram_config(config)
+    } else {
+        config.clone()
+    };
+    let stored = if old_kind == "telegram" {
+        proxy::telegram_config(old)
+    } else {
+        old.clone()
+    };
+    let old = &stored;
     // Compare before restoration; a masked destination means "keep the stored value".
     let destination_changed = kind != old_kind
-        || config
+        || draft
             .as_object()
             .into_iter()
             .chain(old.as_object())
@@ -199,19 +210,39 @@ pub(crate) fn restore_masked(
                 ) || key.starts_with("proxy_")
             })
             .any(|key| {
-                let value = config.get(key);
+                let value = draft.get(key);
                 let stored = old.get(key);
                 let unchanged_mask = providers::SECRET_FIELDS.contains(&key.as_str())
                     && value.and_then(Value::as_str) == Some("********")
                     && stored.is_some();
                 !unchanged_mask && value != stored
             });
-    let has_masked = providers::SECRET_FIELDS
+    let masked: Vec<_> = providers::SECRET_FIELDS
         .iter()
         .copied()
         .chain(std::iter::once("body_template"))
-        .any(|key| config.get(key).and_then(Value::as_str) == Some("********"));
-    if destination_changed && has_masked {
+        .filter(|key| draft.get(*key).and_then(Value::as_str) == Some("********"))
+        .collect();
+    if destination_changed && !masked.is_empty() {
+        if kind == "telegram" {
+            let labels = masked
+                .iter()
+                .map(|field| match *field {
+                    "bot_token" => "Bot token",
+                    "vless_url" => "Proxy link",
+                    "proxy_username" => "Proxy login",
+                    "proxy_password" => "Proxy password",
+                    "proxy_secret" => "Proxy secret",
+                    "api_hash" => "Telegram API hash",
+                    "chat_access_hash" => "Chat access hash",
+                    other => other,
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Err(anyhow!(
+                "Re-enter masked credentials for this connection: {labels}"
+            ));
+        }
         return Err(anyhow!(
             "Re-enter all masked secrets when changing the channel type, destination or proxy settings"
         ));
@@ -221,12 +252,13 @@ pub(crate) fn restore_masked(
         .copied()
         .chain(std::iter::once("body_template"))
     {
-        if config.get(key).and_then(Value::as_str) == Some("********") {
+        if draft.get(key).and_then(Value::as_str) == Some("********") {
             if let Some(value) = old.get(key) {
-                config[key] = value.clone();
+                draft[key] = value.clone();
             }
         }
     }
+    *config = draft;
     Ok(())
 }
 pub(crate) async fn create_channel(
@@ -698,6 +730,70 @@ async fn send_inner(
 #[cfg(test)]
 mod access_tests {
     use super::*;
+    #[test]
+    fn telegram_proxy_changes_discard_inactive_masked_credentials() {
+        for mode in ["mtproto", "webproxy", "http"] {
+            let stored = json!({
+                "bot_token":"bot", "chat_id":"-100123", "message_thread_id":"42",
+                "proxy_type":mode, "proxy_host":"proxy.example.org", "proxy_port":443,
+                "proxy_secret":"secret", "api_id":123, "api_hash":"hash",
+                "chat_access_hash":"access", "webproxy_address":"proxy.example.org",
+                "proxy_username":"user", "proxy_password":"password"
+            });
+            let mut edited = stored.clone();
+            mask(&mut edited);
+            edited["proxy_type"] = json!("vless");
+            edited["vless_url"] = json!("replacement-link");
+            let before = edited.clone();
+            let error = restore_masked(&mut edited, &stored, "telegram", "telegram")
+                .unwrap_err()
+                .to_string();
+            assert_eq!(
+                error,
+                "Re-enter masked credentials for this connection: Bot token"
+            );
+            assert_eq!(edited, before);
+            edited["bot_token"] = json!("replacement-bot");
+            restore_masked(&mut edited, &stored, "telegram", "telegram").unwrap();
+            assert_eq!(
+                edited,
+                json!({
+                    "bot_token":"replacement-bot", "chat_id":"-100123",
+                    "message_thread_id":"42", "proxy_type":"vless", "vless_url":"replacement-link"
+                })
+            );
+        }
+    }
+    #[test]
+    fn telegram_unchanged_connections_restore_only_active_credentials() {
+        let stored = json!({
+            "bot_token":"bot", "chat_id":"-100123", "proxy_type":"vless_xhttp",
+            "vless_url":"link", "proxy_secret":"stale", "api_hash":"stale"
+        });
+        let mut edited = stored.clone();
+        mask(&mut edited);
+        edited["proxy_type"] = json!("vless");
+        restore_masked(&mut edited, &stored, "telegram", "telegram").unwrap();
+        assert_eq!(
+            edited,
+            json!({
+                "bot_token":"bot", "chat_id":"-100123", "proxy_type":"vless", "vless_url":"link"
+            })
+        );
+        for (field, value) in [
+            ("vless_url", "other-link"),
+            ("proxy_future_setting", "other"),
+        ] {
+            let mut draft = edited.clone();
+            mask(&mut draft);
+            draft[field] = json!(value);
+            assert!(restore_masked(&mut draft, &stored, "telegram", "telegram").is_err());
+        }
+        let stored = json!({"bot_token":"bot", "chat_id":"-100123"});
+        let mut edited = json!({"bot_token":"********", "chat_id":"-100123", "proxy_type":"none"});
+        restore_masked(&mut edited, &stored, "telegram", "telegram").unwrap();
+        assert_eq!(edited["bot_token"], "bot");
+    }
     #[test]
     fn body_templates_are_admin_only_and_cannot_be_retargeted_by_members() {
         let stored = json!({"url":"https://example.org/private", "body_template":{"api_key":"private","text":"{{message}}"}});

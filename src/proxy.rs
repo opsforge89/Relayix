@@ -13,6 +13,42 @@ pub fn is_vless(cfg: &Value) -> bool {
 pub fn mode(cfg: &Value) -> &str {
     cfg["proxy_type"].as_str().unwrap_or("none")
 }
+
+pub fn telegram_config(cfg: &Value) -> Value {
+    let mode = if is_vless(cfg) { "vless" } else { mode(cfg) };
+    let mut result = cfg.clone();
+    if let Some(fields) = result.as_object_mut() {
+        fields.insert("proxy_type".into(), json!(mode));
+        for field in [
+            "proxy_host",
+            "proxy_port",
+            "proxy_username",
+            "proxy_password",
+            "proxy_secret",
+            "webproxy_address",
+            "vless_url",
+            "api_id",
+            "api_hash",
+            "chat_access_hash",
+        ] {
+            let active = match field {
+                "proxy_host" | "proxy_port" => matches!(mode, "http" | "mtproto"),
+                "proxy_username" | "proxy_password" => mode == "http",
+                "proxy_secret" | "api_id" | "api_hash" | "chat_access_hash" => {
+                    matches!(mode, "mtproto" | "webproxy")
+                }
+                "webproxy_address" => mode == "webproxy",
+                "vless_url" => mode == "vless",
+                _ => false,
+            };
+            if !active {
+                fields.remove(field);
+            }
+        }
+    }
+    result
+}
+
 fn host(cfg: &Value) -> Result<&str> {
     let raw = cfg["proxy_host"].as_str().unwrap_or("");
     if raw.is_empty()

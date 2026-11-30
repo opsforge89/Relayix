@@ -43,10 +43,25 @@ def exercise(transport):
     config = {'bot_token': credentials['telegram_token'], 'chat_id': '-100123',
               'proxy_type': 'vless', 'vless_url': link, 'message_thread_id': '42'}
     spec = {'name': 'Proxy fixture ' + uuid.uuid4().hex, 'kind': 'telegram', 'config': config}
-    cid = ok('/api/channels', spec)['id']
+    legacy = {**config, 'proxy_type': 'mtproto', 'proxy_host': 'mock', 'proxy_port': '8001',
+              'proxy_secret': uuid.uuid4().hex, 'api_id': '12345', 'api_hash': uuid.uuid4().hex}
+    legacy.pop('vless_url')
+    cid = ok('/api/channels', {**spec, 'config': legacy})['id']
     channels.append(cid)
+    stale = next(item for item in ok('/api/channels') if item['id'] == cid)['config']
+    assert stale['proxy_secret'] == stale['api_hash'] == '********'
+    stale.update(proxy_type='vless', vless_url=link)
+    draft = {'id': cid, 'kind': 'telegram', 'config': stale}
+    status, error = request('/api/channels/diagnose', draft)
+    assert status == 400 and error['error'].endswith('Bot token')
+    stale['bot_token'] = credentials['telegram_token']
+    diagnostic = ok('/api/channels/diagnose', draft)
+    steps = {item['name']: item['status'] for item in diagnostic['steps']}
+    assert steps['configuration'] == 'passed' and steps['transport'] == 'failed'
+    ok('/api/channels/' + cid, {**spec, 'config': stale}, method='PUT')
     masked = next(item for item in ok('/api/channels') if item['id'] == cid)['config']
     assert masked['vless_url'] == masked['bot_token'] == '********'
+    assert not {'proxy_host', 'proxy_port', 'proxy_secret', 'api_id', 'api_hash'} & masked.keys()
     ok('/api/channels/' + cid, {**spec, 'config': masked}, method='PUT')
     retargeted = {**masked, 'vless_url': link + '#different'}
     assert request('/api/channels/' + cid, {**spec, 'config': retargeted}, method='PUT')[0] == 400

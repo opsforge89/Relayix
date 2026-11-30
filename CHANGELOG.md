@@ -2,6 +2,7 @@
 
 ## 0.15.1 Beta — 2026-11-30
 
+- Fix changing a Telegram proxy when credentials from the previous connection are hidden.
 - Add optional Telegram notifications for release pipeline results.
 
 ## 0.15.0 Beta — 2026-11-30
