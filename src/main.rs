@@ -22,7 +22,6 @@ mod alerts;
 mod auth;
 mod bulk_retry;
 mod database;
-mod datetime;
 mod delivery_groups;
 mod diagnostics;
 mod mattermost;
@@ -41,7 +40,6 @@ mod telegram;
 mod templates;
 #[cfg(test)]
 mod tests;
-mod vless;
 mod webhook_body;
 use anyhow::{anyhow, Result};
 use axum::{
@@ -50,7 +48,7 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use datetime::Timestamp;
+use chrono::{DateTime, Utc};
 use rand::{distr::Alphanumeric, RngExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -101,15 +99,15 @@ fn key() -> String {
         .collect()
 }
 
-fn monitoring_period(period: &str) -> Option<time::Duration> {
+fn monitoring_period(period: &str) -> Option<chrono::Duration> {
     Some(match period {
-        "5m" => time::Duration::minutes(5),
-        "15m" => time::Duration::minutes(15),
-        "30m" => time::Duration::minutes(30),
-        "1h" => time::Duration::hours(1),
-        "24h" => time::Duration::days(1),
-        "7d" => time::Duration::days(7),
-        "30d" => time::Duration::days(30),
+        "5m" => chrono::Duration::minutes(5),
+        "15m" => chrono::Duration::minutes(15),
+        "30m" => chrono::Duration::minutes(30),
+        "1h" => chrono::Duration::hours(1),
+        "24h" => chrono::Duration::days(1),
+        "7d" => chrono::Duration::days(7),
+        "30d" => chrono::Duration::days(30),
         _ => return None,
     })
 }
@@ -126,7 +124,7 @@ async fn stats(
     let period = query.period.as_deref().unwrap_or("30d");
     let duration = monitoring_period(period)
         .ok_or_else(|| err(StatusCode::BAD_REQUEST, "Invalid monitoring period"))?;
-    let to = Timestamp::now();
+    let to = Utc::now();
     let from = to - duration;
     let (total,sent,failed,pending,retrying):(i64,i64,i64,i64,i64)=sqlx::query_as("SELECT COUNT(*),COUNT(*) FILTER (WHERE status='sent'),COUNT(*) FILTER (WHERE status='failed'),COUNT(*) FILTER (WHERE status IN ('queued','processing')),COUNT(*) FILTER (WHERE status='queued' AND error IS NOT NULL) FROM deliveries WHERE ($3 OR EXISTS(SELECT 1 FROM events e WHERE e.id=deliveries.event_id AND relay_route_view(e.route_id,$4))) AND created_at>=$1 AND created_at<=$2").bind(from).bind(to).bind(actor.role=="admin").bind(actor.id).fetch_one(&s.db).await.map_err(db_error)?;
     let (total30,sent30,failed30):(i64,i64,i64)=sqlx::query_as("SELECT COUNT(*),COUNT(*) FILTER (WHERE status='sent'),COUNT(*) FILTER (WHERE status='failed') FROM deliveries WHERE ($1 OR EXISTS(SELECT 1 FROM events e WHERE e.id=deliveries.event_id AND relay_route_view(e.route_id,$2))) AND created_at>=NOW()-INTERVAL '30 days'").bind(actor.role=="admin").bind(actor.id).fetch_one(&s.db).await.map_err(db_error)?;

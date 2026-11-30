@@ -98,7 +98,7 @@ struct AttemptSummary {
     status: String,
     is_fallback: bool,
     error: Option<String>,
-    next_attempt_at: Timestamp,
+    next_attempt_at: DateTime<Utc>,
     channel_id: Uuid,
     error_category: Option<String>,
 }
@@ -162,7 +162,7 @@ async fn claim(s: &AppState) -> Result<lease::Claim<(Uuid, i32, Uuid, i32, Value
             return Ok(lease::Claim::Contended);
         }
         let policy = delivery_policy::Settings::parse(&payload["__relayix_policy"])?;
-        let now = Timestamp::now();
+        let now = Utc::now();
         let allowed = policy.allowed_at(now, *priority);
         if allowed > now {
             sqlx::query("UPDATE delivery_attempts SET status='interrupted',finished_at=NOW(),error='Worker lease expired; deferred by quiet hours' WHERE delivery_id=$1 AND status='processing'").bind(id).execute(&mut *tx).await?;

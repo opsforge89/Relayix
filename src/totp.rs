@@ -38,7 +38,7 @@ fn recovery_hash(code: &str) -> String {
 struct Factor {
     secret: Option<String>,
     last_step: i64,
-    locked_until: Option<Timestamp>,
+    locked_until: Option<DateTime<Utc>>,
     generation: Uuid,
     secrets_encrypted: bool,
 }
@@ -70,13 +70,13 @@ async fn consume_in(
     else {
         return Ok((true, None));
     };
-    if login && locked.is_some_and(|date| date > Timestamp::now()) {
+    if login && locked.is_some_and(|date| date > Utc::now()) {
         return Ok((false, Some(generation)));
     }
     let secret = secrets::open_text(id, "secret", &secret, encrypted)?;
     let step = if code.len() == 6 && code.bytes().all(|b| b.is_ascii_digit()) {
         authenticator(&secret, "account")?
-            .check(code, Timestamp::now().unix_timestamp().max(0) as u64)
+            .check(code, Utc::now().timestamp().max(0) as u64)
             .filter(|step| last < 0 || *step > last as u64)
     } else {
         None
@@ -237,7 +237,7 @@ pub async fn enable(
     let id = actor.id.unwrap();
     settings_available(&s, &h, id).await?;
     let mut tx = s.db.begin().await.map_err(db_error)?;
-    let row:Option<(String,Option<Timestamp>,bool)>=sqlx::query_as("SELECT pending_secret,pending_expires_at,secrets_encrypted FROM user_totp WHERE user_id=$1 AND secret IS NULL AND pending_secret IS NOT NULL AND pending_expires_at>NOW() FOR UPDATE")
+    let row:Option<(String,Option<DateTime<Utc>>,bool)>=sqlx::query_as("SELECT pending_secret,pending_expires_at,secrets_encrypted FROM user_totp WHERE user_id=$1 AND secret IS NULL AND pending_secret IS NOT NULL AND pending_expires_at>NOW() FOR UPDATE")
         .bind(id).fetch_optional(&mut *tx).await.map_err(db_error)?;
     let (secret, _, encrypted) = row.ok_or_else(|| {
         err(
@@ -253,12 +253,7 @@ pub async fn enable(
     })?;
     let step = authenticator(&secret, &actor.username)
         .ok()
-        .and_then(|auth| {
-            auth.check(
-                input.code.trim(),
-                Timestamp::now().unix_timestamp().max(0) as u64,
-            )
-        });
+        .and_then(|auth| auth.check(input.code.trim(), Utc::now().timestamp().max(0) as u64));
     let Some(step) = step else {
         tx.rollback().await.map_err(db_error)?;
         failed_settings(&s, &h, id).await.map_err(db_error)?;

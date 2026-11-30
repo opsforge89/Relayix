@@ -8,8 +8,6 @@ import time
 from runtime import credentials
 import socketserver
 import threading
-from xhttp_fixture import server as xhttp_server
-from vless_fixture import server as vless_server
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 received = []
@@ -153,11 +151,6 @@ class SMTP(socketserver.StreamRequestHandler):
                 reply('502 Unsupported')
 
 
-# Reject the inner TLS handshake after confirming the real VLESS/XHTTP exchange.
-xhttp = xhttp_server(credentials['vless_uuid'], received, lock, ('0.0.0.0', 8001), b'\x15\x03\x03\x00\x02\x02\x28')
-threading.Thread(target=xhttp.serve_forever, daemon=True).start()
-vless = vless_server(credentials['vless_uuid'], received, lock, ('0.0.0.0', 8002), b'\x15\x03\x03\x00\x02\x02\x28')
-threading.Thread(target=vless.serve_forever, daemon=True).start()
 smtp = socketserver.ThreadingTCPServer(('0.0.0.0', 1025), SMTP)
 threading.Thread(target=smtp.serve_forever, daemon=True).start()
 ThreadingHTTPServer(('0.0.0.0', 8000), HTTP).serve_forever()

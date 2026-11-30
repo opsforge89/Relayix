@@ -1,9 +1,5 @@
 # Changelog
 
-## 0.15.0 Beta — 2026-11-30
-
-- Add support for a new proxy.
-
 ## 0.14.1 Beta — 2026-11-12
 
 - Align route names, recipient badges, status and action menus on one horizontal row when the list has enough room, with a subtle route-to-recipient arrow. Keep recipients below names in narrow lists.

@@ -31,8 +31,8 @@ pub struct Template {
     pub link_url: String,
     pub link_failure_only: bool,
     pub version: i32,
-    pub created_at: Timestamp,
-    pub updated_at: Timestamp,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
 }
 #[derive(Clone, Deserialize)]
 pub struct Input {
@@ -442,7 +442,7 @@ pub async fn preview(
             "Example payload must be a JSON object",
         ));
     }
-    let now = Timestamp::now();
+    let now = Utc::now();
     let i = input.input;
     let t = Template {
         computed_status: i.computed_status,
@@ -470,7 +470,7 @@ pub async fn preview(
 mod tests {
     use super::*;
     fn template() -> Template {
-        let now = Timestamp::now();
+        let now = Utc::now();
         Template{computed_status:false,passed_field:passed_field(),failed_field:failed_field(),id:Uuid::nil(),name:"Test results".into(),title:"{{test_type}} {{suite}}".into(),body:"Branch: **{{build.branch}}**\n\nStatus: {{status}}\nFailed: {{failed}}\nPassed: {{passed}}\nSkipped: {{skipped}}".into(),link_label:"Runner log".into(),link_url:"{{log_url}}".into(),link_failure_only:true,version:1,created_at:now,updated_at:now}
     }
     fn payload() -> Value {

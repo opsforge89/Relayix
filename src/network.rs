@@ -82,10 +82,7 @@ impl Policy {
         if let Some(host) = cfg["host"].as_str() {
             self.resolve(host, providers::smtp_port(cfg)?).await?;
         }
-        if proxy::is_vless(cfg) {
-            let endpoint = crate::vless::endpoint(cfg)?;
-            self.resolve(&endpoint.host, endpoint.port).await?;
-        } else if proxy::mode(cfg) == "webproxy" {
+        if proxy::mode(cfg) == "webproxy" {
             let raw = cfg["webproxy_address"]
                 .as_str()
                 .unwrap_or("")

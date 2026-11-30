@@ -3,9 +3,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export RELAYIX_TEST_PROJECT="${RELAYIX_TEST_PROJECT:-relayix-test-${GITHUB_RUN_ID:-local}-$$}"
 [[ "$RELAYIX_TEST_PROJECT" == relayix-test-* ]] || { echo 'Test project must start with relayix-test-' >&2; exit 1; }
-export RELAYIX_TEST_IMAGE="${RELAYIX_TEST_IMAGE:-relayix:0.15.0}"
-export RELAYIX_TEST_CHECKS_IMAGE="${RELAYIX_TEST_CHECKS_IMAGE:-relayix-checks:0.15.0}"
-export RELAYIX_TEST_BROWSER_IMAGE="${RELAYIX_TEST_BROWSER_IMAGE:-relayix-browser:0.15.0}"
+export RELAYIX_TEST_IMAGE="${RELAYIX_TEST_IMAGE:-relayix:0.14.1}"
+export RELAYIX_TEST_CHECKS_IMAGE="${RELAYIX_TEST_CHECKS_IMAGE:-relayix-checks:0.14.1}"
+export RELAYIX_TEST_BROWSER_IMAGE="${RELAYIX_TEST_BROWSER_IMAGE:-relayix-browser:0.14.1}"
 export RELAYIX_TEST_ARTIFACTS="${RELAYIX_TEST_ARTIFACTS:-/tmp/relayix-test-artifacts}"
 mkdir -p "$RELAYIX_TEST_ARTIFACTS"
 python3 scripts/check_release.py
@@ -32,12 +32,10 @@ python3 tests/compose_databases.py
 python3 tests/security_0110.py
 docker run --rm -v "$PWD/tests:/tests:ro" --entrypoint python3 "$RELAYIX_TEST_IMAGE" /tests/telegram_transport.py
 docker run --rm -v "$PWD/tests:/tests:ro" --entrypoint python3 "$RELAYIX_TEST_IMAGE" /tests/faketls.py
-docker run --rm -v "$PWD/tests:/tests:ro" --entrypoint python3 "$RELAYIX_TEST_IMAGE" /tests/vless_core.py
 docker build -f tests/checks.Dockerfile -t "$RELAYIX_TEST_CHECKS_IMAGE" tests
 docker build -f tests/browser.Dockerfile -t "$RELAYIX_TEST_BROWSER_IMAGE" tests
 "${compose[@]}" up -d db mock app
 "${compose[@]}" run --rm checks
-"${compose[@]}" run --rm checks python /tests/vless_0150.py
 "${compose[@]}" run --rm browser
 
 "${compose[@]}" run --rm browser python /tests/release_082_browser.py

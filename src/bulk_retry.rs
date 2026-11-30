@@ -87,7 +87,7 @@ pub async fn preview(
         .execute(&mut *tx)
         .await
         .map_err(db_error)?;
-    let (expires_at,):(Timestamp,)=sqlx::query_as("INSERT INTO delivery_retry_batches(id,owner_key,delivery_ids) VALUES($1,$2,$3) RETURNING expires_at").bind(id).bind(owner(&user)).bind(&ids).fetch_one(&mut *tx).await.map_err(db_error)?;
+    let (expires_at,):(DateTime<Utc>,)=sqlx::query_as("INSERT INTO delivery_retry_batches(id,owner_key,delivery_ids) VALUES($1,$2,$3) RETURNING expires_at").bind(id).bind(owner(&user)).bind(&ids).fetch_one(&mut *tx).await.map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
     Ok(Json(
         json!({"batch_id":id,"total":total,"count":ids.len(),"limit":500,"expires_at":expires_at,"items":items}),
