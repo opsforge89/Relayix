@@ -9,8 +9,8 @@ pub(crate) struct Channel {
     pub(crate) config: Value,
     pub(crate) enabled: bool,
     pub(crate) manual_paused: bool,
-    pub(crate) manual_pause_until: Option<DateTime<Utc>>,
-    pub(crate) created_at: DateTime<Utc>,
+    pub(crate) manual_pause_until: Option<Timestamp>,
+    pub(crate) created_at: Timestamp,
 }
 impl<'r> FromRow<'r, sqlx::postgres::PgRow> for Channel {
     fn from_row(row: &'r sqlx::postgres::PgRow) -> sqlx::Result<Self> {
@@ -343,7 +343,7 @@ pub(crate) async fn update_channel(
 #[derive(Deserialize)]
 pub struct PauseInput {
     #[serde(default)]
-    until: Option<DateTime<Utc>>,
+    until: Option<Timestamp>,
 }
 pub async fn pause_channel(
     State(s): State<AppState>,
@@ -412,7 +412,7 @@ async fn set_manual_pause(
     h: &HeaderMap,
     id: Uuid,
     paused: bool,
-    until: Option<DateTime<Utc>>,
+    until: Option<Timestamp>,
     cancel_backlog: bool,
 ) -> ApiResult<Value> {
     let actor = auth::authenticated(h, s).await?;
@@ -422,9 +422,9 @@ async fn set_manual_pause(
             "Administrator required to cancel queued deliveries",
         ));
     }
-    if until
-        .is_some_and(|date| date <= Utc::now() || date > Utc::now() + chrono::Duration::days(365))
-    {
+    if until.is_some_and(|date| {
+        date <= Timestamp::now() || date > Timestamp::now() + time::Duration::days(365)
+    }) {
         return Err(err(
             StatusCode::BAD_REQUEST,
             "Pause expiry must be in the next 365 days",
