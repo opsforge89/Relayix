@@ -88,7 +88,9 @@ with tempfile.TemporaryDirectory(prefix='relayix-core-') as folder:
 peer.shutdown()
 tcp_peer.shutdown()
 licenses = Path('/usr/share/doc/relayix/licenses/sing-box-lx')
-assert all((licenses / name).is_file() for name in ('LICENSE', 'COPYING', 'SOURCE.txt', 'source.tar.gz'))
+assert all((licenses / name).is_file() for name in ('LICENSE', 'COPYING', 'SOURCE.txt', 'BUILDINFO.txt', 'source.tar.gz'))
+build_info = (licenses / 'BUILDINFO.txt').read_text().splitlines()
+assert any(line.split()[:3] == ['mod', 'github.com/sagernet/sing-box', 'v1.14.4-lx.40'] for line in build_info)
 with tarfile.open(licenses / 'source.tar.gz') as archive:
     names = set(archive.getnames())
 assert 'source/go.mod' in names and 'source/submodules/utls/go.mod' in names
