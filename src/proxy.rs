@@ -6,6 +6,10 @@ use tokio::{
     task::JoinHandle,
 };
 
+pub fn is_vless(cfg: &Value) -> bool {
+    matches!(mode(cfg), "vless" | "vless_xhttp")
+}
+
 pub fn mode(cfg: &Value) -> &str {
     cfg["proxy_type"].as_str().unwrap_or("none")
 }
@@ -36,6 +40,9 @@ pub fn validate(kind: &str, cfg: &Value) -> Result<()> {
     match mode(cfg) {
         "none" => return Ok(()),
         "http" => {}
+        "vless" | "vless_xhttp" if kind == "telegram" => {
+            return crate::vless::endpoint(cfg).map(|_| ())
+        }
         "mtproto" | "webproxy" if kind == "telegram" => return crate::telegram::validate(cfg),
         _ => return Err(anyhow!("Unsupported proxy type for this channel")),
     }
@@ -61,6 +68,11 @@ pub fn validate(kind: &str, cfg: &Value) -> Result<()> {
     Ok(())
 }
 pub fn client(default: &reqwest::Client, cfg: &Value) -> Result<reqwest::Client> {
+    if is_vless(cfg) {
+        return Err(anyhow!(
+            "Proxy client must be started before making requests"
+        ));
+    }
     if mode(cfg) != "http" {
         return Ok(default.clone());
     }
@@ -85,6 +97,17 @@ pub fn client(default: &reqwest::Client, cfg: &Value) -> Result<reqwest::Client>
         .build()
         .map_err(|_| anyhow!("Could not configure channel proxy"))
 }
+pub async fn prepare_client(
+    default: &reqwest::Client,
+    cfg: &Value,
+) -> Result<(reqwest::Client, Option<crate::vless::Runtime>)> {
+    if is_vless(cfg) {
+        let (client, runtime) = crate::vless::client(cfg).await?;
+        return Ok((client, Some(runtime)));
+    }
+    Ok((client(default, cfg)?, None))
+}
+
 pub struct SmtpTunnel {
     pub port: u16,
     task: JoinHandle<()>,

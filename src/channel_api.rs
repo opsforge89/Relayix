@@ -195,7 +195,7 @@ pub(crate) fn restore_masked(
             .filter(|key| {
                 matches!(
                     key.as_str(),
-                    "url" | "host" | "port" | "tls" | "webproxy_address"
+                    "url" | "host" | "port" | "tls" | "webproxy_address" | "vless_url"
                 ) || key.starts_with("proxy_")
             })
             .any(|key| {
@@ -632,7 +632,7 @@ async fn send_inner(
     network::validate(cfg).await?;
     let rendered = message::render(&c.kind, cfg, title, message);
     let text = rendered.text;
-    let client = proxy::client(client, cfg)?;
+    let (client, _proxy_runtime) = proxy::prepare_client(client, cfg).await?;
     if c.kind == "mattermost" && mattermost::is_bot(cfg) {
         return mattermost::send(&client, cfg, &text).await;
     }
@@ -644,19 +644,7 @@ async fn send_inner(
     }
     use channel_config::Config;
     let request = match channel_config::Config::parse(&c.kind, cfg)? {
-        Config::Telegram { bot_token, .. } => {
-            if !bot_token
-                .chars()
-                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, ':' | '_' | '-'))
-            {
-                return Err(anyhow!("Invalid bot token"));
-            }
-            client
-                .post(format!(
-                    "https://api.telegram.org/bot{bot_token}/sendMessage"
-                ))
-                .json(&telegram_payload(cfg, &text)?)
-        }
+        Config::Telegram { .. } => telegram::bot_request(&client, cfg, &text)?,
         Config::Ntfy { url, topic } => {
             if !topic
                 .chars()

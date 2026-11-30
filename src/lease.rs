@@ -21,9 +21,9 @@ pub enum Claim<T> {
     Contended,
 }
 const PROXIED: &str =
-    "c.kind='telegram' AND COALESCE(c.config->>'proxy_type','none') IN ('mtproto','webproxy')";
+    "c.kind='telegram' AND COALESCE(c.config->>'proxy_type','none') IN ('mtproto','webproxy','vless','vless_xhttp')";
 const ACTIVE: &str = "(SELECT COUNT(*) FROM deliveries d WHERE d.channel_id=c.id AND d.status='processing' AND d.locked_at>=NOW()-INTERVAL '2 minutes') + (SELECT COUNT(*) FROM alert_deliveries a WHERE a.channel_id=c.id AND a.status='processing' AND a.locked_at>=NOW()-INTERVAL '2 minutes')";
-const PROXY_ACTIVE: &str = "(SELECT COUNT(*) FROM deliveries d JOIN channels p ON p.id=d.channel_id WHERE d.status='processing' AND d.locked_at>=NOW()-INTERVAL '2 minutes' AND p.kind='telegram' AND COALESCE(p.config->>'proxy_type','none') IN ('mtproto','webproxy')) + (SELECT COUNT(*) FROM alert_deliveries a JOIN channels p ON p.id=a.channel_id WHERE a.status='processing' AND a.locked_at>=NOW()-INTERVAL '2 minutes' AND p.kind='telegram' AND COALESCE(p.config->>'proxy_type','none') IN ('mtproto','webproxy'))";
+const PROXY_ACTIVE: &str = "(SELECT COUNT(*) FROM deliveries d JOIN channels p ON p.id=d.channel_id WHERE d.status='processing' AND d.locked_at>=NOW()-INTERVAL '2 minutes' AND p.kind='telegram' AND COALESCE(p.config->>'proxy_type','none') IN ('mtproto','webproxy','vless','vless_xhttp')) + (SELECT COUNT(*) FROM alert_deliveries a JOIN channels p ON p.id=a.channel_id WHERE a.status='processing' AND a.locked_at>=NOW()-INTERVAL '2 minutes' AND p.kind='telegram' AND COALESCE(p.config->>'proxy_type','none') IN ('mtproto','webproxy','vless','vless_xhttp'))";
 fn candidate(
     queue: Queue,
     limit: i64,
