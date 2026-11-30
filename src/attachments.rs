@@ -242,7 +242,7 @@ pub async fn deliver(
     if c.kind == "telegram" && matches!(proxy::mode(&c.config), "mtproto" | "webproxy") {
         return telegram::send_files(&c.config, &rendered.text, id, rendered.html, files).await;
     }
-    let client = proxy::client(&s.client, &c.config)?;
+    let (client, _proxy_runtime) = proxy::prepare_client(&s.client, &c.config).await?;
     let context = Delivery {
         db: &s.db,
         client: &client,
@@ -256,7 +256,11 @@ pub async fn deliver(
             return mattermost::send_files(&context, &rendered.text).await;
         }
         if !rendered.text.is_empty() && context.state("text").await?.is_none() {
-            send(&s.client, c, title, body, priority, s.allow_http, id).await?;
+            let response = telegram::bot_request(&client, &c.config, &rendered.text)?
+                .send()
+                .await
+                .map_err(|error| anyhow!(error.without_url()))?;
+            retry_policy::response(response).await?;
             context.record("text", "sent").await?;
         }
         if context.state("documents").await?.is_none() {

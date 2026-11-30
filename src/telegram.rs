@@ -1,6 +1,25 @@
 use crate::*;
 use std::process::Stdio;
 use tokio::{io::AsyncWriteExt, process::Command};
+
+pub fn bot_request(
+    client: &reqwest::Client,
+    cfg: &Value,
+    text: &str,
+) -> Result<reqwest::RequestBuilder> {
+    let token = cfg["bot_token"].as_str().unwrap_or("");
+    if token.is_empty()
+        || !token
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, ':' | '_' | '-'))
+    {
+        return Err(retry_policy::permanent("Invalid bot token"));
+    }
+    Ok(client
+        .post(format!("https://api.telegram.org/bot{token}/sendMessage"))
+        .json(&telegram_payload(cfg, text)?))
+}
+
 fn with_application_defaults(cfg: &Value, defaults: &Value) -> Value {
     let mut effective = cfg.clone();
     for key in ["api_id", "api_hash"] {

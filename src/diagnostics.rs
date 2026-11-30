@@ -102,7 +102,7 @@ async fn other_channel(s: &AppState, c: &Channel) -> Json<Value> {
         ));
         return response(steps);
     }
-    let client = match proxy::client(&s.client, cfg) {
+    let (client, _proxy_runtime) = match proxy::prepare_client(&s.client, cfg).await {
         Ok(client) => client,
         Err(e) => {
             steps.push(step("transport", "failed", e));
@@ -333,7 +333,7 @@ async fn check_inner(s: &AppState, c: &Channel) -> Json<Value> {
         }
         return response(steps);
     }
-    let client = match proxy::client(&s.client, &c.config) {
+    let (client, _proxy_runtime) = match proxy::prepare_client(&s.client, &c.config).await {
         Ok(client) => client,
         Err(e) => {
             steps.push(step("transport", "failed", e));
@@ -344,8 +344,8 @@ async fn check_inner(s: &AppState, c: &Channel) -> Json<Value> {
         Ok(_) => steps.push(step(
             "transport",
             "passed",
-            if proxy::mode(&c.config) == "http" {
-                "Telegram is reachable through the configured HTTP proxy."
+            if proxy::mode(&c.config) != "none" {
+                "Telegram is reachable through the configured proxy."
             } else {
                 "Telegram HTTPS is reachable."
             },

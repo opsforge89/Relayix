@@ -4,6 +4,7 @@ Relayix original code is licensed under Apache-2.0. Dependencies remain under th
 
 - React / React DOM and Vite: MIT. Lucide React: ISC.
 - Telethon: MIT. Telegram WEB connector `telethon-webproxy` 0.1.6: MIT, Copyright 2026 fiksofficial. Its license text is included in the generated `licenses/python/`.
+- The separately executed, unmodified sing-box-lx core v1.14.4-lx.40 (commit `c42925fe59dcbbe275433e9173962fce5f48cc6a`) is from https://github.com/Leadaxe/sing-box-lx, based on SagerNet/sing-box. Copyright 2022 nekohasekai and contributors. It is distributed under GPL-3.0-or-later with the upstream additional naming/association term. The image includes its LICENSE, COPYING, source information, build instructions and complete corresponding source with pinned submodules and downloaded Go dependencies under `licenses/sing-box-lx/`. Dependency licenses remain inside the source archive. No affiliation or endorsement is implied.
 - Python transports also include Apache-2.0, MIT, BSD and PSF-2.0 components. Cryptography is dual licensed Apache-2.0 OR BSD-3-Clause; use its Apache-2.0 option. Preserve the separately included licenses of bundled upstream components.
 - Rust dependencies are primarily MIT/Apache-2.0, with BSD, ISC, Zlib, Unicode-3.0, CDLA-Permissive-2.0 and other permissive alternatives recorded in the generated `licenses/rust-inventory.json`. When an expression offers MIT/Apache-2.0 alongside LGPL, this distribution uses the MIT/Apache-2.0 alternative. No copyleft-only dependency was found in that inventory.
 

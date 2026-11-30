@@ -74,7 +74,7 @@ export function RouteActions({route,busy,onTest,onClone,onEdit,onRotate,onDelete
 
 export function ChannelCard({channel,onView,compact=false,...props}) {
  const cfg=channel.config||{},destination=({telegram:cfg.chat_id,mattermost:cfg.target==='direct'?cfg.recipient:cfg.channel_id,matrix:cfg.room_id,smtp:cfg.to,ntfy:cfg.topic})[channel.kind];
- const summary=[channelMethod(channel),!compact&&destination&&destination!=='********'?destination:null,!compact?({http:'HTTP proxy',mtproto:'MTProxy',webproxy:'WEB-proxy'})[cfg.proxy_type]||'Direct':null].filter(Boolean).join(' · ');
+ const summary=[channelMethod(channel),!compact&&destination&&destination!=='********'?destination:null,!compact?({http:'HTTP proxy',mtproto:'MTProxy',webproxy:'WEB-proxy',vless:'VLESS',vless_xhttp:'VLESS'})[cfg.proxy_type]||'Direct':null].filter(Boolean).join(' · ');
  return <div className="channel-entry"><article className={`channel-card resource-row${compact?' compact-resource':''}`}><div className="item-main"><ProviderIcon kind={channel.kind}/><div className="channel-copy"><button className="link resource-name" onClick={()=>onView(channel)}>{channel.name}</button><small>{summary}</small></div></div><ChannelStatus channel={channel}/><ChannelActions channel={channel} {...props}/></article>{!compact&&manuallyPaused(channel)&&<p className="helptext">{channel.manual_pause_until?`Paused until ${new Date(channel.manual_pause_until).toLocaleString()}.`:'Paused until you resume.'} Queued notifications and alerts are retained.</p>}{!compact&&channel.enabled&&['paused','probe'].includes(channel.health?.state)&&<p className="helptext">{channel.health.last_error} Queued messages are retained.</p>}</div>;
 }
 export function RouteRow({route,channels,onView,onTag,compact=false,...props}) {

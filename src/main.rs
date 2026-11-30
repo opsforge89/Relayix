@@ -40,6 +40,7 @@ mod telegram;
 mod templates;
 #[cfg(test)]
 mod tests;
+mod vless;
 mod webhook_body;
 use anyhow::{anyhow, Result};
 use axum::{
