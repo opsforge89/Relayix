@@ -62,13 +62,17 @@ pub fn transport(category: &'static str, permanent: bool, delay: Option<i32>) ->
 fn seconds(value: u64) -> i32 {
     value.min(MAX_PROVIDER_DELAY as u64) as i32
 }
-fn retry_after(value: &str, now: Timestamp) -> Option<i32> {
+fn retry_after(value: &str, now: DateTime<Utc>) -> Option<i32> {
     if let Ok(value) = value.trim().parse::<u64>() {
         return Some(seconds(value));
     }
-    Timestamp::parse_http_date(value.trim()).ok().map(|date| {
-        ((date - now).whole_milliseconds().max(0).saturating_add(999) / 1000)
-            .min(MAX_PROVIDER_DELAY as i128) as i32
+    DateTime::parse_from_rfc2822(value.trim()).ok().map(|date| {
+        ((date.with_timezone(&Utc) - now)
+            .num_milliseconds()
+            .max(0)
+            .saturating_add(999)
+            / 1000)
+            .min(MAX_PROVIDER_DELAY as i64) as i32
     })
 }
 fn http_failure(status: u16, delay: Option<i32>) -> anyhow::Error {
@@ -109,7 +113,7 @@ pub async fn response(mut response: reqwest::Response) -> Result<reqwest::Respon
         .headers()
         .get("retry-after")
         .and_then(|v| v.to_str().ok())
-        .and_then(|v| retry_after(v, Timestamp::now()));
+        .and_then(|v| retry_after(v, Utc::now()));
     if status.as_u16() == 429 {
         let mut body = Vec::new();
         while let Ok(Some(chunk)) = response.chunk().await {
@@ -178,7 +182,9 @@ mod tests {
     use super::*;
     #[test]
     fn rate_limits_never_retry_before_the_provider_deadline() {
-        let now = Timestamp::parse("2026-11-08T12:00:00Z").unwrap();
+        let now = DateTime::parse_from_rfc3339("2026-11-08T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
         assert_eq!(retry_after("120", now), Some(120));
         assert_eq!(retry_after("Sun, 08 Nov 2026 12:02:00 GMT", now), Some(120));
         assert_eq!(retry_after("Sun, 08 Nov 2026 11:59:00 GMT", now), Some(0));
@@ -191,7 +197,9 @@ mod tests {
     }
     #[test]
     fn provider_delays_are_bounded_for_every_transport_and_date_format() {
-        let now = Timestamp::parse("2026-11-08T12:00:00Z").unwrap();
+        let now = DateTime::parse_from_rfc3339("2026-11-08T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
         assert_eq!(retry_after("1000000", now), Some(MAX_PROVIDER_DELAY));
         assert_eq!(
             retry_after("18446744073709551615", now),

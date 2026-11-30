@@ -14,7 +14,7 @@ pub(crate) struct Route {
     pub(crate) icon: String,
     pub(crate) template_id: Option<Uuid>,
     pub(crate) payload_rules: Value,
-    pub(crate) created_at: Timestamp,
+    pub(crate) created_at: DateTime<Utc>,
 }
 #[derive(Serialize)]
 pub(crate) struct RouteResponse {

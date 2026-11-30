@@ -35,29 +35,6 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings \
     && cargo test --locked --release && touch /rust-checks-passed
 
-FROM golang:1.26.10-trixie AS proxy-builder
-ENV GOTOOLCHAIN=local CGO_ENABLED=0
-WORKDIR /source
-RUN git init . \
-    && git remote add origin https://github.com/Leadaxe/sing-box-lx.git \
-    && git fetch --depth 1 origin c42925fe59dcbbe275433e9173962fce5f48cc6a \
-    && git checkout --detach FETCH_HEAD \
-    && test "$(git rev-parse HEAD)" = c42925fe59dcbbe275433e9173962fce5f48cc6a \
-    && git fetch --depth 1 origin refs/tags/v1.14.4-lx.40:refs/tags/v1.14.4-lx.40 \
-    && test "$(git rev-parse 'v1.14.4-lx.40^{commit}')" = c42925fe59dcbbe275433e9173962fce5f48cc6a \
-    && git submodule update --init --depth 1 -- submodules/utls submodules/sing-tun submodules/wireguard-go submodules/gvisor
-RUN mkdir -p /out && go build -mod=readonly -trimpath \
-    -tags with_utls,with_xhttp,with_purego,badlinkname,tfogo_checklinkname0 \
-    -ldflags '-X github.com/sagernet/sing-box/constant.Version=1.14.4-lx.40 -checklinkname=0 -s -w -buildid=' \
-    -o /out/sing-box-lx ./cmd/sing-box \
-    && go version -m /out/sing-box-lx > /out/build-info.txt \
-    && awk '$1 == "mod" && $2 == "github.com/sagernet/sing-box" && $3 == "v1.14.4-lx.40" { found=1 } END { exit !found }' /out/build-info.txt
-COPY scripts/package_proxy_sources.py /package_proxy_sources.py
-COPY transport/licenses/sing-box-lx/COPYING /proxy-COPYING
-RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/* \
-    && python3 /package_proxy_sources.py /source /go/pkg/mod /out/licenses/sing-box-lx /proxy-COPYING
-RUN cp /out/build-info.txt /out/licenses/sing-box-lx/BUILDINFO.txt
-
 FROM python:3.15.2-slim-trixie AS runtime
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin relayix
@@ -66,8 +43,6 @@ RUN pip install --no-cache-dir --require-hashes -r /app/transport/requirements.t
 COPY transport/telegram_send.py transport/faketls.py /app/transport/
 COPY transport/vendor /app/transport/vendor
 COPY --from=rust-builder /app/relayix /usr/local/bin/relayix
-COPY --from=proxy-builder /out/sing-box-lx /usr/local/bin/sing-box-lx
-COPY --from=proxy-builder /out/licenses /usr/share/doc/relayix/licenses/
 COPY --from=web-builder /web/dist /app/web/dist
 COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md /usr/share/doc/relayix/
 COPY --from=rust-builder /licenses /usr/share/doc/relayix/licenses/

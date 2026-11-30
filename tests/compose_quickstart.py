@@ -26,10 +26,6 @@ def run(*args, **kwargs):
 
 for mode in (sys.argv[1:] or ('local', 'external', 'external-tls')):
     assert mode in ('local', 'external', 'external-tls')
-    # Each installation needs its own subnet, including successive test projects.
-    network_index = {'local': 110, 'external': 111, 'external-tls': 112}[mode]
-    subnet = f'10.203.{network_index}.0/24'
-    gateway = f'10.203.{network_index}.1'
     project = 'relayix-test-quickstart-' + secrets.token_hex(5)
     database_container = project + '-external-db'
     password = secrets.token_hex(24) + '@:#%/$'
@@ -53,8 +49,6 @@ for mode in (sys.argv[1:] or ('local', 'external', 'external-tls')):
             (path / 'compose.yaml').write_text(legacy)
         # Exercise the shipped template, including its automatic profile selection.
         settings = (ROOT / 'relayix.env.example').read_text()
-        settings = settings.replace('RELAYIX_NETWORK_SUBNET=172.30.84.0/24', 'RELAYIX_NETWORK_SUBNET=' + subnet)
-        settings = settings.replace('RELAYIX_NETWORK_GATEWAY=172.30.84.1', 'RELAYIX_NETWORK_GATEWAY=' + gateway)
         settings = settings.replace("POSTGRES_PASSWORD=''", "POSTGRES_PASSWORD='" + password + "'")
         settings = settings.replace("ADMIN_PASSWORD=''", "ADMIN_PASSWORD='" + admin_password + "'")
         settings = settings.replace('BIND_ADDRESS=0.0.0.0', 'BIND_ADDRESS=127.0.0.1').replace('PORT=8080', 'PORT=0')
@@ -168,9 +162,9 @@ for mode in (sys.argv[1:] or ('local', 'external', 'external-tls')):
                 dc('up', '-d', '--wait', '--wait-timeout', '90')
                 container = dc('ps', '-q', 'app').strip()
                 attached = json.loads(run('docker', 'inspect', container, '--format', '{{json .NetworkSettings.Networks}}'))
-                assert attached[project+'-network']['Gateway']==gateway
+                assert attached[project+'-network']['Gateway']=='172.30.84.1'
                 runtime_env = json.loads(run('docker', 'inspect', container, '--format', '{{json .Config.Env}}'))
-                assert 'TRUSTED_PROXIES=' + gateway in runtime_env
+                assert 'TRUSTED_PROXIES=172.30.84.1' in runtime_env
                 database = dc('ps', '-q', 'db').strip()
                 assert run('docker', 'exec', database, 'psql', '-U', 'relayix', '-d', 'relayix', '-Atc',
                            'SELECT value FROM compose_upgrade_probe;').strip() == 'preserved'
@@ -191,10 +185,4 @@ for mode in (sys.argv[1:] or ('local', 'external', 'external-tls')):
         finally:
             # Remove the independent DB before deleting the Compose network.
             subprocess.run(['docker', 'rm', '-f', '-v', database_container], capture_output=True)
-            dc('down', '--volumes', '--remove-orphans')
-            # An upgrade can leave the old automatically named bridge outside the
-            # current Compose model. Remove only bridges labeled for this test.
-            remaining = run('docker', 'network', 'ls', '--filter',
-                            'label=com.docker.compose.project=' + project, '--format', '{{.ID}}').split()
-            for identifier in remaining:
-                run('docker', 'network', 'rm', identifier)
+            subprocess.run([*compose, 'down', '--volumes', '--remove-orphans'], cwd=path, env=clean_env, capture_output=True)

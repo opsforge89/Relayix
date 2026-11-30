@@ -185,7 +185,10 @@ impl Preferences {
             }
         }
         for value in [&f.from, &f.to] {
-            if !value.is_empty() && !datetime::valid_local_filter(value) {
+            if !value.is_empty()
+                && chrono::NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M").is_err()
+                && chrono::NaiveDateTime::parse_from_str(value, "%Y-%m-%dT%H:%M:%S").is_err()
+            {
                 return Err(anyhow!("Invalid saved date"));
             }
         }

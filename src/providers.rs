@@ -20,7 +20,6 @@ pub const SECRET_FIELDS: &[&str] = &[
     "proxy_username",
     "proxy_password",
     "proxy_secret",
-    "vless_url",
     "api_hash",
     "chat_access_hash",
 ];

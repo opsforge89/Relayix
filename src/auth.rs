@@ -15,7 +15,7 @@ pub struct User {
     pub display_name: String,
     pub role: String,
     pub enabled: bool,
-    pub created_at: Timestamp,
+    pub created_at: DateTime<Utc>,
     #[serde(skip_serializing)]
     pub preferences: Value,
 }
