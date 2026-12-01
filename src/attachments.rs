@@ -15,6 +15,15 @@ pub struct File {
     pub data: Vec<u8>,
 }
 impl File {
+    pub fn telegram_media_type(&self) -> &'static str {
+        let mime = self.content_type.split(';').next().unwrap_or("").trim();
+        if mime.eq_ignore_ascii_case("image/jpeg") || mime.eq_ignore_ascii_case("image/png") {
+            "photo"
+        } else {
+            "document"
+        }
+    }
+
     fn new(name: String, content_type: String, data: Vec<u8>) -> Result<Self> {
         if name.is_empty()
             || name.len() > 240
@@ -267,27 +276,30 @@ pub async fn deliver(
             {
                 return Err(retry_policy::permanent("Invalid bot token"));
             }
-            let method = if files.len() == 1 {
-                "sendDocument"
-            } else {
-                "sendMediaGroup"
-            };
-            let request = telegram_request(
-                &client,
-                &format!("https://api.telegram.org/bot{token}/{method}"),
-                &c.config,
-                files,
-            )?;
-            let response = request.send().await.map_err(|e| anyhow!(e.without_url()))?;
-            let response = retry_policy::response(response).await?;
-            let result: Value = response
-                .json()
-                .await
-                .map_err(|_| anyhow!("Telegram returned an invalid document response"))?;
-            if result["ok"] != true {
-                return Err(retry_policy::message(
-                    "Telegram did not accept the document",
-                ));
+            for (index, batch) in telegram_batches(files).iter().enumerate() {
+                let step = format!("media:{index}");
+                if context.state(&step).await?.is_some() {
+                    continue;
+                }
+                let method = telegram_method(batch);
+                let request = telegram_request(
+                    &client,
+                    &format!("https://api.telegram.org/bot{token}/{method}"),
+                    &c.config,
+                    batch,
+                )?;
+                let response = request.send().await.map_err(|e| anyhow!(e.without_url()))?;
+                let response = retry_policy::response(response).await?;
+                let result: Value = response
+                    .json()
+                    .await
+                    .map_err(|_| anyhow!("Telegram returned an invalid attachment response"))?;
+                if result["ok"] != true {
+                    return Err(retry_policy::message(
+                        "Telegram did not accept the attachment",
+                    ));
+                }
+                context.record(&step, "sent").await?;
             }
             context.record("documents", "sent").await?;
         }
@@ -296,6 +308,31 @@ pub async fn deliver(
     .await
     .map_err(|_| anyhow!("Attachment delivery timed out"))?
 }
+fn telegram_batches(files: &[File]) -> Vec<&[File]> {
+    let mut batches = Vec::new();
+    let mut start = 0;
+    for index in 1..files.len() {
+        if files[index].telegram_media_type() != files[start].telegram_media_type() {
+            batches.push(&files[start..index]);
+            start = index;
+        }
+    }
+    if start < files.len() {
+        batches.push(&files[start..]);
+    }
+    batches
+}
+
+fn telegram_method(files: &[File]) -> &'static str {
+    if files.len() != 1 {
+        "sendMediaGroup"
+    } else if files[0].telegram_media_type() == "photo" {
+        "sendPhoto"
+    } else {
+        "sendDocument"
+    }
+}
+
 pub fn telegram_request(
     client: &reqwest::Client,
     url: &str,
@@ -303,6 +340,18 @@ pub fn telegram_request(
     files: &[File],
 ) -> Result<reqwest::RequestBuilder> {
     use reqwest::multipart::{Form, Part};
+    let media_type = files
+        .first()
+        .ok_or_else(|| anyhow!("Include at least one Telegram attachment"))?
+        .telegram_media_type();
+    if files
+        .iter()
+        .any(|file| file.telegram_media_type() != media_type)
+    {
+        return Err(anyhow!(
+            "Telegram albums must contain only photos or only documents"
+        ));
+    }
     let mut form = Form::new().text("chat_id", cfg["chat_id"].as_str().unwrap_or("").to_owned());
     if let Some(topic) = telegram_thread(cfg)? {
         form = form.text("message_thread_id", topic.to_string());
@@ -310,7 +359,7 @@ pub fn telegram_request(
     let mut media = Vec::new();
     for (index, file) in files.iter().enumerate() {
         let field = if files.len() == 1 {
-            "document".to_owned()
+            media_type.to_owned()
         } else {
             format!("file{index}")
         };
@@ -318,7 +367,7 @@ pub fn telegram_request(
             .file_name(file.name.clone())
             .mime_str(&file.content_type)?;
         form = form.part(field.clone(), part);
-        media.push(json!({"type":"document","media":format!("attach://{field}")}));
+        media.push(json!({"type":media_type,"media":format!("attach://{field}")}));
     }
     if files.len() > 1 {
         form = form.text("media", serde_json::to_string(&media)?);
@@ -332,6 +381,35 @@ pub fn telegram_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn telegram_batches_preserve_order_without_mixing_photos_and_documents() {
+        let files = [
+            ("one.jpg", "image/jpeg"),
+            ("two.png", "IMAGE/PNG; charset=binary"),
+            ("report.pdf", "application/pdf"),
+            ("animation.gif", "image/gif"),
+            ("three.png", "image/png"),
+            ("vector.svg", "image/svg+xml"),
+            ("image.jpg", "application/octet-stream"),
+            ("sticker.webp", "image/webp"),
+        ]
+        .map(|(name, mime)| File::new(name.into(), mime.into(), vec![1]).unwrap());
+        let batches = telegram_batches(&files);
+        assert_eq!(
+            batches.iter().map(|batch| batch.len()).collect::<Vec<_>>(),
+            vec![2, 2, 1, 3]
+        );
+        assert_eq!(telegram_method(batches[0]), "sendMediaGroup");
+        assert_eq!(telegram_method(batches[1]), "sendMediaGroup");
+        assert_eq!(telegram_method(batches[2]), "sendPhoto");
+        assert_eq!(telegram_method(&files[2..3]), "sendDocument");
+        assert!(telegram_batches(&[]).is_empty());
+        let client = reqwest::Client::new();
+        let cfg = json!({"chat_id":"123"});
+        assert!(telegram_request(&client, "http://localhost/upload", &cfg, &[]).is_err());
+        assert!(telegram_request(&client, "http://localhost/upload", &cfg, &files).is_err());
+    }
+
     #[test]
     fn names_and_media_types_are_bounded_without_interpreting_paths() {
         for name in ["../report.xlsx", "a/b", "a\\b", "bad\nname", ".", ""] {
@@ -355,7 +433,25 @@ mod tests {
     #[tokio::test]
     async fn bot_api_uploads_binary_files_with_topics_and_media_references() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        for count in [1, 2] {
+        for (count, filename, mime, media_type, method) in [
+            (
+                1,
+                "report.xlsx",
+                "application/octet-stream",
+                "document",
+                "sendDocument",
+            ),
+            (
+                2,
+                "report.xlsx",
+                "application/octet-stream",
+                "document",
+                "sendMediaGroup",
+            ),
+            (1, "photo.jpg", "image/jpeg", "photo", "sendPhoto"),
+            (1, "photo.png", "image/png", "photo", "sendPhoto"),
+            (2, "photo.png", "image/png", "photo", "sendMediaGroup"),
+        ] {
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address = listener.local_addr().unwrap();
             let server = tokio::spawn(async move {
@@ -383,16 +479,12 @@ mod tests {
                 stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\n{\"ok\":true}").await.unwrap();
                 data
             });
-            let file = File::new(
-                "report.xlsx".into(),
-                "application/octet-stream".into(),
-                vec![0, 255, 128, 1],
-            )
-            .unwrap();
+            let file = File::new(filename.into(), mime.into(), vec![0, 255, 128, 1]).unwrap();
             let files = vec![file; count];
+            assert_eq!(telegram_method(&files), method);
             let response = telegram_request(
                 &reqwest::Client::builder().no_proxy().build().unwrap(),
-                &format!("http://{address}/upload"),
+                &format!("http://{address}/{method}"),
                 &json!({"chat_id":"123","message_thread_id":"42"}),
                 &files,
             )
@@ -404,9 +496,14 @@ mod tests {
             let data = server.await.unwrap();
             assert!(data.windows(4).any(|w| w == [0, 255, 128, 1]));
             let body = String::from_utf8_lossy(&data);
-            assert!(body.contains("message_thread_id") && body.contains("report.xlsx"));
+            assert!(body.starts_with(&format!("POST /{method} HTTP/1.1")));
+            assert!(body.contains("message_thread_id") && body.contains(filename));
+            assert!(body.contains("\r\n42\r\n") && body.contains("\r\n123\r\n"));
             if count == 2 {
                 assert!(body.contains("attach://file0") && body.contains("attach://file1"));
+                assert!(body.contains(&format!("\"type\":\"{media_type}\"")));
+            } else {
+                assert!(body.contains(&format!("name=\"{media_type}\"")));
             }
         }
     }

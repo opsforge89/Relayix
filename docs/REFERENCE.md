@@ -171,17 +171,25 @@ The ordinary `/h/{slug}` JSON endpoint is unchanged. Source JSON fields named `a
 | --- | --- |
 | Mattermost bot/API | Uploads bytes and posts the returned `file_ids` with the notification text. Supports channel and direct-message destinations. The bot must be allowed to upload files. |
 | Mattermost incoming webhook | Text only. Switch to bot/API mode for files. |
-| Telegram direct/HTTP Bot API | Sends notification text first, then documents. Multiple files use a document media group. Topic IDs apply to both text and documents. |
-| Telegram MTProto/WEB | Uploads documents in memory and sends them after the text, retaining topic IDs and stable per-delivery media IDs across retries. |
+| Telegram direct/HTTP Bot API | Sends notification text first, then JPEG/PNG images as photos (`sendPhoto`) and other files as documents (`sendDocument`). Consecutive files of the same media type use `sendMediaGroup`; mixed uploads are split into separate photo/document batches in original order. Topic IDs apply to text and all files. |
+| Telegram MTProto/WEB | Uploads files in memory and sends JPEG/PNG images as native photos and other files as documents after the text, retaining topic IDs and stable per-delivery media IDs across retries. |
 | Other integrations | Native file forwarding is not implemented in this release. File requests return `400` when any enabled recipient or fallback uses an unsupported mode, rather than dropping the attachment. |
 
-Limits: five files and **10 MiB total binary data per request**, plus at most 64 KiB of JSON. Existing title/message limits still apply. Filenames must contain 1–240 UTF-8 bytes without directory separators or control characters. Four uploads can be received concurrently, with a 30-second upload deadline. Files are sent as documents without inspecting or executing their contents.
+Limits: five files and **10 MiB total binary data per request**, plus at most 64 KiB of JSON. Existing title/message limits still apply. Filenames must contain 1–240 UTF-8 bytes without directory separators or control characters. Four uploads can be received concurrently, with a 30-second upload deadline. Telegram photo selection uses the uploaded content type (`image/jpeg` or `image/png`, case-insensitive, ignoring MIME parameters), without decoding or executing file contents. GIF, WebP, SVG and unknown types remain documents. Use `application/octet-stream` to send an image as a document. Telegram validates photo contents and dimensions and may recompress photos; original uploaded bytes remain available in history. Its [photo limits](https://core.telegram.org/bots/api#sendphoto) include a maximum width-plus-height of 10000 and aspect ratio of 20. Invalid photos fail delivery rather than silently changing to document display.
+
+For example, send a PNG as a Telegram photo with an explicit content type:
+
+```bash
+curl https://relay.example.com/h/ROUTE_SLUG/files \
+  -H 'X-Relay-Key: YOUR_ROUTE_KEY' \
+  -F 'files=@screenshot.png;type=image/png'
+```
 
 Files are stored in the existing private PostgreSQL database; no public download service or extra filesystem volume is required. The shared storage budget is **1 GiB**, charging at least 4 KiB per file to bound tiny-file metadata as well. Budget accounting is transactional across replicas. A full budget returns `507` and rolls back the incoming event; oversize uploads return `413`. The database operator can adjust `attachment_storage.limit_bytes` without deleting files. Existing files are retained if the limit is lowered below current use; new uploads wait until enough capacity is freed.
 
 Pauses, explicit schedules, quiet hours and fallback preserve the original bytes. Grouping combines events only when their complete ordered file sets match by filename, content type and SHA-256; different file sets form separate groups, including in digests. A grouped delivery forwards one copy of the shared file set. Uploads count against the route quota and include file fingerprints in idempotency checks. Reusing an `Idempotency-Key` with different bytes or file metadata returns `409`.
 
-Mattermost uploads and Bot API text/document steps acknowledged by the provider are retained per delivery and channel configuration, so a later failed step can reuse them. Delivery remains at least once: a network failure before an acknowledgement is recorded can produce a duplicate. MTProto uses stable message identifiers for document retries. Changing destination credentials/configuration starts new provider steps.
+Mattermost uploads and Bot API text/media batch steps acknowledged by the provider are retained per delivery and channel configuration, so a later failed batch can reuse them. Existing completed document steps remain recognized after upgrading. Delivery remains at least once: a network failure before an acknowledgement is recorded can produce a duplicate. MTProto uses stable message identifiers for photo and document retries. Changing destination credentials/configuration starts new provider steps.
 
 **Incoming webhooks → Details → Attachments** lists the original files and permits authenticated downloads. Downloads always use attachment disposition, never inline rendering; route keys alone cannot download stored history. Deleting/expiring an event cascades to its files and releases storage. The normal event-retention rules preserve files while their delivery/group leader still has pending work. Cancelled deliveries retain history and files until normal retention expires.
 

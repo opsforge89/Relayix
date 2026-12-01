@@ -122,3 +122,26 @@ seen.clear();asyncio.run(module.deliver({**file_data,'text':''},FileClient))
 assert seen[-2].random_id==first_id
 assert not any(isinstance(item,module.functions.messages.SendMessageRequest) for item in seen)
 print('PASS: MTProto/WEB upload document bytes in memory, preserve filenames/topics and reuse stable per-delivery media IDs')
+
+# Photos use native photo media through both proxy transports, with stable IDs.
+class PhotoClient(FakeClient):
+    async def upload_file(self,content,*,file_name):
+        assert content.read()==b'photo-fixture'
+        assert content.name==file_name
+        return types.InputFile(id=2,parts=1,name=file_name,md5_checksum='')
+for mode in ('mtproto','webproxy'):
+    photo_cfg={**cfg,'proxy_type':mode,'webproxy_address':'proxy.example.org'}
+    photo_files=[{'name':'photo.'+extension,'content_type':mime,'media_type':'photo',
+                  'data':base64.b64encode(b'photo-fixture').decode()}
+                 for extension,mime in [('jpg','image/jpeg'),('png','image/png')]]
+    photo_data={**data,'config':photo_cfg,'text':'','files':photo_files}
+    seen.clear();asyncio.run(module.deliver(photo_data,PhotoClient))
+    requests=[item for item in seen if isinstance(item,module.functions.messages.SendMediaRequest)]
+    assert len(requests)==2
+    assert all(isinstance(item.media,types.InputMediaUploadedPhoto) for item in requests)
+    assert all(item.reply_to.reply_to_msg_id==42 for item in requests)
+    ids=[item.random_id for item in requests]
+    assert len(set(ids))==2
+    seen.clear();asyncio.run(module.deliver(photo_data,PhotoClient))
+    assert [item.random_id for item in seen if isinstance(item,module.functions.messages.SendMediaRequest)]==ids
+print('PASS: MTProto/WEB send native photos with topics and deterministic retry IDs')

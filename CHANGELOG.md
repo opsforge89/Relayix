@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.16.0 Beta — 2026-12-01
+
+- Send Telegram JPEG and PNG attachments as native photos through direct/HTTP Bot API (`sendPhoto`) and MTProto/WEB transports; retain document delivery for other content types.
+- Split mixed Bot API uploads into ordered photo/document batches, use media groups for consecutive files of the same type, and retain acknowledged batches across retries.
+- Preserve topic routing, legacy completed document steps, original attachment downloads and deterministic MTProto media IDs. Document photo limits and the `application/octet-stream` override for document delivery.
+- Add request-level coverage for photo/document multipart uploads and media grouping, plus MTProto/WEB photo/topic/retry regressions.
+
 ## 0.14.1 Beta — 2026-11-12
 
 - Align route names, recipient badges, status and action menus on one horizontal row when the list has enough room, with a subtle route-to-recipient arrow. Keep recipients below names in narrow lists.
