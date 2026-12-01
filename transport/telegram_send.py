@@ -93,8 +93,11 @@ async def deliver(data, factory=TelegramClient):
             content = io.BytesIO(base64.b64decode(document['data'], validate=True))
             content.name = document['name']
             uploaded = await client.upload_file(content, file_name=document['name'])
-            media = types.InputMediaUploadedDocument(file=uploaded, mime_type=document['content_type'],
-                        attributes=[types.DocumentAttributeFilename(file_name=document['name'])])
+            if document.get('media_type') == 'photo':
+                media = types.InputMediaUploadedPhoto(file=uploaded)
+            else:
+                media = types.InputMediaUploadedDocument(file=uploaded, mime_type=document['content_type'],
+                            attributes=[types.DocumentAttributeFilename(file_name=document['name'])])
             file_random_id = int.from_bytes(uuid.uuid5(uuid.UUID(data['delivery_id']), 'file:'+str(index)).bytes[:8], 'big', signed=True)
             await client(functions.messages.SendMediaRequest(peer=peer, media=media, message='',
                          random_id=file_random_id, reply_to=reply))

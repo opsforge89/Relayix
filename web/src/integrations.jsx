@@ -8,7 +8,7 @@ export const groups = [
  {name:'Other', kinds:['webhook']},
 ];
 export const integrations = {
- telegram:{label:'Telegram',description:'Send notifications via Telegram bot',help:'Topic ID is optional. Files are supported with direct, HTTP, MTProto and WEB connections. Text and documents can arrive as separate messages. Enter the numeric forum topic ID to post into a specific Telegram topic.',fields:[{key:'bot_token',label:'Bot token',secret:true},{key:'chat_id',label:'Chat ID',placeholder:'-1001234567890'},{key:'message_thread_id',label:'Topic ID',type:'number',max:2147483647,optional:true,placeholder:'42'}]},
+ telegram:{label:'Telegram',description:'Send notifications via Telegram bot',help:'Topic ID is optional. Files are supported with direct, HTTP, MTProto and WEB connections. JPEG and PNG uploads are sent as photos; other files as documents. Text and files can arrive as separate messages. Enter the numeric forum topic ID to post into a specific Telegram topic.',fields:[{key:'bot_token',label:'Bot token',secret:true},{key:'chat_id',label:'Chat ID',placeholder:'-1001234567890'},{key:'message_thread_id',label:'Topic ID',type:'number',max:2147483647,optional:true,placeholder:'42'}]},
  slack:{label:'Slack',description:'Send notifications to a Slack channel via webhook'},
  discord:{label:'Discord',description:'Send notifications to a Discord channel via webhook'},
  teams:{label:'Microsoft Teams',description:'Send notifications via a compatible Teams webhook'},

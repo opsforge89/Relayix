@@ -196,7 +196,7 @@ async fn transport_inner(
         .spawn()
         .map_err(|_| anyhow!("Telegram transport could not start"))?;
     use base64::{engine::general_purpose::STANDARD, Engine};
-    let uploaded=files.iter().map(|file|json!({"name":file.name,"content_type":file.content_type,"data":STANDARD.encode(&file.data)})).collect::<Vec<_>>();
+    let uploaded=files.iter().map(|file|json!({"name":file.name,"content_type":file.content_type,"media_type":file.telegram_media_type(),"data":STANDARD.encode(&file.data)})).collect::<Vec<_>>();
     let payload = serde_json::to_vec(
         &json!({"config":cfg,"text":text,"delivery_id":delivery_id,"action":if diagnose{"diagnose"}else{"send"},"parse_mode":if html{Some("HTML")}else{None},"files":uploaded}),
     )?;
