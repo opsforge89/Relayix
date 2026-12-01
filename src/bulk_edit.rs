@@ -61,13 +61,19 @@ pub async fn channels(
 ) -> ApiResult<Value> {
     let actor = auth::authenticated(&h, &s).await?;
     selection(&mut input.ids).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
-    changes(&input.changes, &["config", "enabled"])
-        .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
-    if input.changes.get("enabled").is_some_and(|v| !v.is_boolean()) {
+    changes(&input.changes, &["config", "enabled"]).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    if input
+        .changes
+        .get("enabled")
+        .is_some_and(|v| !v.is_boolean())
+    {
         return Err(err(StatusCode::BAD_REQUEST, "Enabled must be a boolean"));
     }
     if input.changes.get("config") == Some(&json!({})) && input.changes.get("enabled").is_none() {
-        return Err(err(StatusCode::BAD_REQUEST, "Choose at least one field to change"));
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "Choose at least one field to change",
+        ));
     }
     let mut tx = s.db.begin().await.map_err(db_error)?;
     for id in &input.ids {
@@ -81,11 +87,16 @@ pub async fn channels(
         .map_err(db_error)?;
         let (name, kind, stored, enabled, encrypted) =
             row.ok_or_else(|| err(StatusCode::NOT_FOUND, "Channel not found"))?;
-        let old = secrets::open_config(*id, &kind, &stored, encrypted)
-            .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Unable to decrypt channel credentials"))?;
+        let old = secrets::open_config(*id, &kind, &stored, encrypted).map_err(|_| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Unable to decrypt channel credentials",
+            )
+        })?;
         let config = match input.changes.get("config") {
-            Some(patch) => channel_patch(&old, patch)
-                .map_err(|e| err(StatusCode::BAD_REQUEST, e))?,
+            Some(patch) => {
+                channel_patch(&old, patch).map_err(|e| err(StatusCode::BAD_REQUEST, e))?
+            }
             None => {
                 let mut config = old;
                 channel_api::mask(&mut config);
@@ -105,13 +116,26 @@ pub async fn channels(
 }
 
 fn route_patch(current: &mut Value, patch: &Value) -> Result<()> {
-    changes(patch, &[
-        "enabled", "min_priority", "rate_limit_per_minute", "required_tag", "icon",
-        "template_id", "payload_rules", "channel_ids", "fallback_channel_ids", "delivery_settings",
-    ])?;
+    changes(
+        patch,
+        &[
+            "enabled",
+            "min_priority",
+            "rate_limit_per_minute",
+            "required_tag",
+            "icon",
+            "template_id",
+            "payload_rules",
+            "channel_ids",
+            "fallback_channel_ids",
+            "delivery_settings",
+        ],
+    )?;
     for (key, value) in patch.as_object().unwrap() {
         if value.is_null() && !matches!(key.as_str(), "required_tag" | "template_id") {
-            return Err(anyhow!("Only tags and message templates can be cleared with null"));
+            return Err(anyhow!(
+                "Only tags and message templates can be cleared with null"
+            ));
         }
         if key == "delivery_settings" {
             current[key] = merge_config(&current[key], value)?;
@@ -119,7 +143,10 @@ fn route_patch(current: &mut Value, patch: &Value) -> Result<()> {
             current[key] = value.clone();
         }
     }
-    if current["min_priority"].as_i64().is_none_or(|v| !(1..=5).contains(&v)) {
+    if current["min_priority"]
+        .as_i64()
+        .is_none_or(|v| !(1..=5).contains(&v))
+    {
         return Err(anyhow!("Minimum priority must be between 1 and 5"));
     }
     Ok(())
@@ -137,15 +164,24 @@ pub async fn routes(
         access::route(&mut *tx, &actor, *id, true).await?;
         let route: Route = sqlx::query_as("SELECT id,name,slug,enabled,min_priority,required_tag,icon,message_template_id AS template_id,payload_rules,rate_limit_per_minute,delivery_settings,created_at FROM routes WHERE id=$1 FOR UPDATE")
             .bind(id).fetch_one(&mut *tx).await.map_err(db_error)?;
-        let primary: Vec<Uuid> = sqlx::query_scalar("SELECT channel_id FROM route_channels WHERE route_id=$1 ORDER BY channel_id")
-            .bind(id).fetch_all(&mut *tx).await.map_err(db_error)?;
-        let fallback: Vec<Uuid> = sqlx::query_scalar("SELECT channel_id FROM route_fallback_channels WHERE route_id=$1 ORDER BY channel_id")
-            .bind(id).fetch_all(&mut *tx).await.map_err(db_error)?;
+        let primary: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT channel_id FROM route_channels WHERE route_id=$1 ORDER BY channel_id",
+        )
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        let fallback: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT channel_id FROM route_fallback_channels WHERE route_id=$1 ORDER BY channel_id",
+        )
+        .bind(id)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db_error)?;
         let mut current = json!(route);
         current["channel_ids"] = json!(primary);
         current["fallback_channel_ids"] = json!(fallback);
-        route_patch(&mut current, &input.changes)
-            .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+        route_patch(&mut current, &input.changes).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
         let update: RouteInput = serde_json::from_value(current)
             .map_err(|_| err(StatusCode::BAD_REQUEST, "Invalid route field value"))?;
         route_api::update_route_in(&actor, &mut tx, *id, update).await?;
@@ -163,15 +199,18 @@ pub async fn clone_channel(
     let actor = auth::authenticated(&h, &s).await?;
     let mut tx = s.db.begin().await.map_err(db_error)?;
     access::channel(&mut *tx, &actor, id, "edit").await?;
-    let (kind, stored, encrypted): (String, Value, bool) = sqlx::query_as(
-        "SELECT kind,config,secrets_encrypted FROM channels WHERE id=$1 FOR SHARE",
-    )
-    .bind(id)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(db_error)?;
-    let old = secrets::open_config(id, &kind, &stored, encrypted)
-        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Unable to decrypt channel credentials"))?;
+    let (kind, stored, encrypted): (String, Value, bool) =
+        sqlx::query_as("SELECT kind,config,secrets_encrypted FROM channels WHERE id=$1 FOR SHARE")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db_error)?;
+    let old = secrets::open_config(id, &kind, &stored, encrypted).map_err(|_| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Unable to decrypt channel credentials",
+        )
+    })?;
     channel_api::require_template_editor(&actor.role, &input.config, Some(&old))?;
     channel_api::restore_masked(&mut input.config, &old, &input.kind, &kind)
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
@@ -194,7 +233,11 @@ mod tests {
         assert_eq!(patched["message_thread_id"], "42");
         let mut redirected = channel_patch(&old, &json!({"proxy_type":"http"})).unwrap();
         assert!(restore_masked(&mut redirected, &old, "telegram", "telegram").is_err());
-        let mut explicit = channel_patch(&old, &json!({"proxy_type":"http", "bot_token":"replacement"})).unwrap();
+        let mut explicit = channel_patch(
+            &old,
+            &json!({"proxy_type":"http", "bot_token":"replacement"}),
+        )
+        .unwrap();
         restore_masked(&mut explicit, &old, "telegram", "telegram").unwrap();
         assert_eq!(explicit["bot_token"], "replacement");
         assert!(channel_patch(&old, &Value::Null).is_err());
@@ -205,11 +248,23 @@ mod tests {
     fn bulk_routes_preserve_unselected_fields_and_reject_identity_changes() {
         let mut route = json!({"name":"Original", "slug":"keep", "min_priority":1,
             "delivery_settings":{"ttl_seconds":60,"timezone":"UTC"}, "template_id":Uuid::new_v4()});
-        route_patch(&mut route, &json!({"delivery_settings":{"ttl_seconds":120}, "template_id":null})).unwrap();
+        route_patch(
+            &mut route,
+            &json!({"delivery_settings":{"ttl_seconds":120}, "template_id":null}),
+        )
+        .unwrap();
         assert_eq!(route["name"], "Original");
-        assert_eq!(route["delivery_settings"], json!({"ttl_seconds":120,"timezone":"UTC"}));
+        assert_eq!(
+            route["delivery_settings"],
+            json!({"ttl_seconds":120,"timezone":"UTC"})
+        );
         assert!(route["template_id"].is_null());
-        for patch in [json!({"slug":"new"}), json!({"token":"new"}), json!({"enabled":null}), json!({})] {
+        for patch in [
+            json!({"slug":"new"}),
+            json!({"token":"new"}),
+            json!({"enabled":null}),
+            json!({}),
+        ] {
             assert!(route_patch(&mut route, &patch).is_err());
         }
         let id = Uuid::new_v4();

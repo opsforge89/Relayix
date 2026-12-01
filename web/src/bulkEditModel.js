@@ -9,7 +9,7 @@ export function sharedChannelFields(items,changes,fieldsFor) {
   const matches=lists.map(list=>list.find(other=>other.key===field.key));
   return {...field,label:matches.every(other=>other.label===field.label)?field.label:field.key==='url'?'Destination URL':field.label,
    optional:matches.every(other=>other.optional),
-   options:field.options?.filter(([value])=>matches.every(other=>other.options?.some(([option])=>option===value))};
+   options:field.options?.filter(([value])=>matches.every(other=>other.options?.some(([option])=>option===value)))};
  });
 }
 

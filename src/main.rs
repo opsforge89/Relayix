@@ -1,5 +1,5 @@
-mod attachments;
 mod attachment_policy;
+mod attachments;
 mod audit;
 mod backup;
 mod channel_api;
@@ -21,8 +21,8 @@ use route_api::*;
 mod access;
 mod alerts;
 mod auth;
-mod bulk_retry;
 mod bulk_edit;
+mod bulk_retry;
 mod database;
 mod datetime;
 mod delivery_groups;
@@ -88,8 +88,13 @@ fn unauthorized() -> (StatusCode, Json<Value>) {
     )
 }
 fn db_error(e: sqlx::Error) -> (StatusCode, Json<Value>) {
-    if e.as_database_error().is_some_and(|e| e.code().as_deref() == Some("P0002")) {
-        return err(StatusCode::CONFLICT, "Attachment contents are no longer retained; submit the files again");
+    if e.as_database_error()
+        .is_some_and(|e| e.code().as_deref() == Some("P0002"))
+    {
+        return err(
+            StatusCode::CONFLICT,
+            "Attachment contents are no longer retained; submit the files again",
+        );
     }
     tracing::error!(error=%e, "database error");
     err(StatusCode::INTERNAL_SERVER_ERROR, "Database error")
@@ -312,7 +317,10 @@ async fn main() -> Result<()> {
             post(config_transfer::import).layer(DefaultBodyLimit::max(config_transfer::MAX_BYTES)),
         )
         .route("/channels", get(channels).post(create_channel))
-        .route("/attachments/settings", get(attachment_policy::get).put(attachment_policy::put))
+        .route(
+            "/attachments/settings",
+            get(attachment_policy::get).put(attachment_policy::put),
+        )
         .route("/channels/bulk", axum::routing::patch(bulk_edit::channels))
         .route("/channels/{id}/clone", post(bulk_edit::clone_channel))
         .route("/channels/diagnose", post(diagnostics::draft))

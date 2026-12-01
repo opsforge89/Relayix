@@ -269,7 +269,11 @@ pub(crate) async fn update_route_in(
     access::route(&mut **tx, actor, id, true).await?;
     let old_recipients: Vec<Uuid> = sqlx::query_scalar("SELECT channel_id FROM route_channels WHERE route_id=$1 UNION SELECT channel_id FROM route_fallback_channels WHERE route_id=$1")
         .bind(id).fetch_all(&mut **tx).await.map_err(db_error)?;
-    for cid in old_recipients.iter().chain(&input.channel_ids).chain(&input.fallback_channel_ids) {
+    for cid in old_recipients
+        .iter()
+        .chain(&input.channel_ids)
+        .chain(&input.fallback_channel_ids)
+    {
         access::channel(&mut **tx, actor, *cid, "send").await?;
     }
     if input
