@@ -11,7 +11,7 @@ fn monitoring_periods_are_bounded_and_precise() {
         ("7d", 604800),
         ("30d", 2592000),
     ] {
-        assert_eq!(monitoring_period(period).unwrap().num_seconds(), seconds);
+        assert_eq!(monitoring_period(period).unwrap().whole_seconds(), seconds);
     }
     assert!(monitoring_period("all").is_none());
     assert!(monitoring_period("-5m").is_none());

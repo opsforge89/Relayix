@@ -16,8 +16,8 @@ pub struct Policy {
     cooldown_minutes: i32,
     title: String,
     body: String,
-    last_triggered_at: Option<DateTime<Utc>>,
-    created_at: DateTime<Utc>,
+    last_triggered_at: Option<Timestamp>,
+    created_at: Timestamp,
 }
 #[derive(Deserialize)]
 pub struct PolicyInput {
@@ -174,8 +174,8 @@ pub struct AlertDelivery {
     attempts: i32,
     error: Option<String>,
     title: String,
-    created_at: DateTime<Utc>,
-    sent_at: Option<DateTime<Utc>>,
+    created_at: Timestamp,
+    sent_at: Option<Timestamp>,
 }
 pub async fn history(
     State(s): State<AppState>,

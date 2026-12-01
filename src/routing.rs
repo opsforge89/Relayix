@@ -1,5 +1,5 @@
 //! Shared webhook routing and diagnostics, including authenticated UI tests.
-use crate::{auth, db_error, err, hash, message, ApiResult, AppState, Channel};
+use crate::{auth, db_error, err, hash, message, ApiResult, AppState, Channel, Timestamp};
 use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
@@ -188,7 +188,7 @@ async fn enqueue(
         tracing::warn!(route_id=%endpoint.id, reason="invalid_payload", error=message, test, "webhook payload rejected");
         err(StatusCode::BAD_REQUEST, message)
     })?;
-    let now = chrono::Utc::now();
+    let now = Timestamp::now();
     let requested = schedule
         .requested_time(now)
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
@@ -316,9 +316,8 @@ async fn enqueue(
         None
     };
     if let Some((_, seconds)) = grouping {
-        let closes = chrono::DateTime::from_timestamp(
-            (now.timestamp().div_euclid(seconds) + 1) * seconds,
-            0,
+        let closes = Timestamp::from_unix_timestamp(
+            (now.unix_timestamp().div_euclid(seconds) + 1) * seconds,
         )
         .unwrap();
         scheduled_at = policy.allowed_at(scheduled_at.max(closes), event.priority);
@@ -351,7 +350,7 @@ async fn enqueue(
         let presentations = channels.into_iter().map(|c| {
             let presentation = message::preview(&c.kind, &c.config, &event.title, &event.message, event.priority, role=="admin")
                 .unwrap_or_else(|_| json!({"error":"Unable to render this channel; check its template settings"}));
-            json!({"id":c.id,"name":c.name,"kind":c.kind,"enabled":c.enabled,"paused":c.manual_paused && c.manual_pause_until.is_none_or(|at|at>chrono::Utc::now()),"is_fallback":fallback.iter().any(|r|r.0==c.id),"presentation":presentation})
+            json!({"id":c.id,"name":c.name,"kind":c.kind,"enabled":c.enabled,"paused":c.manual_paused && c.manual_pause_until.is_none_or(|at|at>Timestamp::now()),"is_fallback":fallback.iter().any(|r|r.0==c.id),"presentation":presentation})
         }).collect::<Vec<_>>();
         return Ok(Json(
             json!({"preview":true,"queued":0,"would_queue":would_queue,"routing":routing,"channel_previews":presentations,"rendered":{"title":event.title,"message":event.message}}),
@@ -366,7 +365,7 @@ async fn enqueue(
     }
     let group_key=grouping.map(|(kind,seconds)|{
         let content=if kind=="dedup"{json!({"title":event.title,"message":event.message,"priority":event.priority,"tags":event.tags})}else{json!("digest")};
-        let mut key=json!({"kind":kind,"bucket":now.timestamp().div_euclid(seconds),"content":content,"recipients":routing["recipients"],"fallback":routing["fallback_recipients"],"policy":endpoint.delivery_settings,"schedule":schedule});
+        let mut key=json!({"kind":kind,"bucket":now.unix_timestamp().div_euclid(seconds),"content":content,"recipients":routing["recipients"],"fallback":routing["fallback_recipients"],"policy":endpoint.delivery_settings,"schedule":schedule});
         if !files.is_empty() {key["files"]=json!(files);}
         crate::hash(&key.to_string())
     });
@@ -439,9 +438,8 @@ async fn enqueue(
     }
     if let (Some((kind, seconds)), Some(key)) = (grouping, group_key) {
         let group = Uuid::new_v4();
-        let closes = chrono::DateTime::from_timestamp(
-            (now.timestamp().div_euclid(seconds) + 1) * seconds,
-            0,
+        let closes = Timestamp::from_unix_timestamp(
+            (now.unix_timestamp().div_euclid(seconds) + 1) * seconds,
         )
         .unwrap();
         sqlx::query("INSERT INTO event_groups(id,route_id,leader_event_id,group_key,kind,closes_at) VALUES($1,$2,$3,$4,$5,$6)")

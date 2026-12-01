@@ -258,7 +258,7 @@ pub async fn draft(
         enabled: true,
         manual_paused: false,
         manual_pause_until: None,
-        created_at: Utc::now(),
+        created_at: Timestamp::now(),
     };
     Ok(check(&s, &c).await)
 }
