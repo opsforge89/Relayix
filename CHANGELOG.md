@@ -6,6 +6,7 @@
 - Split mixed Bot API uploads into ordered photo/document batches, use media groups for consecutive files of the same type, and retain acknowledged batches across retries.
 - Preserve topic routing, legacy completed document steps, original attachment downloads and deterministic MTProto media IDs. Document photo limits and the `application/octet-stream` override for document delivery.
 - Add request-level coverage for photo/document multipart uploads and media grouping, plus MTProto/WEB photo/topic/retry regressions.
+- Update vulnerable SMTP and URL dependencies and replace unmaintained date/time dependencies with `time` and `jiff`, preserving timestamp JSON, PostgreSQL encoding, scheduling and timezone behavior without advisory exceptions.
 
 ## 0.14.1 Beta — 2026-11-12
 

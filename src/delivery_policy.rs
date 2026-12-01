@@ -1,6 +1,5 @@
 //! Route-owned quiet hours and durable grouping windows. Urgent events bypass grouping and quiet hours.
 use crate::*;
-use chrono::Timelike;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -40,8 +39,7 @@ impl Settings {
         if !(0..=2592000).contains(&self.ttl_seconds) {
             return Err(anyhow!("TTL must be 0–2592000 seconds"));
         }
-        self.timezone
-            .parse::<chrono_tz::Tz>()
+        jiff::tz::TimeZone::get(&self.timezone)
             .map_err(|_| anyhow!("Use an IANA timezone such as Europe/Moscow"))?;
         let start = minute(&self.quiet_start)?;
         let end = minute(&self.quiet_end)?;
@@ -61,15 +59,18 @@ impl Settings {
         }
         Ok(())
     }
-    fn quiet(&self, at: DateTime<Utc>, priority: i32) -> bool {
+    fn quiet(&self, at: Timestamp, priority: i32) -> bool {
         if !self.quiet_enabled || priority >= self.urgent_priority {
             return false;
         }
-        let Ok(zone) = self.timezone.parse::<chrono_tz::Tz>() else {
+        let Ok(zone) = jiff::tz::TimeZone::get(&self.timezone) else {
             return false;
         };
-        let time = at.with_timezone(&zone);
-        let now = time.hour() * 60 + time.minute();
+        let Ok(timestamp) = jiff::Timestamp::from_second(at.unix_timestamp()) else {
+            return false;
+        };
+        let time = zone.to_datetime(timestamp);
+        let now = time.hour() as u32 * 60 + time.minute() as u32;
         let start = minute(&self.quiet_start).unwrap_or(0);
         let end = minute(&self.quiet_end).unwrap_or(0);
         if start < end {
@@ -78,18 +79,18 @@ impl Settings {
             now >= start || now < end
         }
     }
-    pub fn allowed_at(&self, at: DateTime<Utc>, priority: i32) -> DateTime<Utc> {
+    pub fn allowed_at(&self, at: Timestamp, priority: i32) -> Timestamp {
         if !self.quiet(at, priority) {
             return at;
         }
         // Walk real UTC minutes: ambiguous and missing local clock times remain DST-safe.
-        let mut next = at + chrono::Duration::seconds(60 - at.second() as i64)
-            - chrono::Duration::nanoseconds(at.nanosecond() as i64);
+        let mut next = at + time::Duration::seconds(60 - at.second() as i64)
+            - time::Duration::nanoseconds(at.nanosecond() as i64);
         for _ in 0..(48 * 60) {
             if !self.quiet(next, priority) {
                 return next;
             }
-            next += chrono::Duration::minutes(1);
+            next += time::Duration::minutes(1);
         }
         next
     }
@@ -107,16 +108,16 @@ impl Settings {
     }
 }
 fn minute(value: &str) -> Result<u32> {
-    let time = chrono::NaiveTime::parse_from_str(value, "%H:%M")
+    let time = time::Time::parse(value, time::macros::format_description!("[hour]:[minute]"))
         .map_err(|_| anyhow!("Use HH:MM for quiet hours"))?;
-    Ok(time.hour() * 60 + time.minute())
+    Ok(u32::from(time.hour()) * 60 + u32::from(time.minute()))
 }
 #[derive(Default, Serialize)]
 pub struct Schedule {
     #[serde(skip_serializing_if = "Option::is_none")]
     ttl: Option<i64>,
     delay: Option<i64>,
-    deliver_at: Option<DateTime<Utc>>,
+    deliver_at: Option<Timestamp>,
 }
 impl Schedule {
     pub fn parse(headers: &HeaderMap) -> Result<Self> {
@@ -162,8 +163,7 @@ impl Schedule {
             .transpose()?;
         let deliver_at = deliver_at
             .map(|v| {
-                DateTime::parse_from_rfc3339(v)
-                    .map(|at| at.with_timezone(&Utc))
+                Timestamp::parse(v)
                     .map_err(|_| anyhow!("X-Relay-Deliver-At must be an RFC 3339 timestamp"))
             })
             .transpose()?;
@@ -176,19 +176,19 @@ impl Schedule {
     pub fn explicit(&self) -> bool {
         self.delay.is_some() || self.deliver_at.is_some() || self.ttl.is_some()
     }
-    pub fn expiry(&self, route_ttl: i64, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    pub fn expiry(&self, route_ttl: i64, now: Timestamp) -> Option<Timestamp> {
         let ttl = match (self.ttl, route_ttl) {
             (Some(value), route) if route > 0 => value.min(route),
             (Some(value), _) => value,
             (None, route) => route,
         };
-        (ttl > 0).then(|| now + chrono::Duration::seconds(ttl))
+        (ttl > 0).then(|| now + time::Duration::seconds(ttl))
     }
-    pub fn requested_time(&self, now: DateTime<Utc>) -> Result<DateTime<Utc>> {
+    pub fn requested_time(&self, now: Timestamp) -> Result<Timestamp> {
         let at = self
             .deliver_at
-            .unwrap_or_else(|| now + chrono::Duration::seconds(self.delay.unwrap_or(0)));
-        if at > now + chrono::Duration::days(30) {
+            .unwrap_or_else(|| now + time::Duration::seconds(self.delay.unwrap_or(0)));
+        if at > now + time::Duration::days(30) {
             return Err(anyhow!("Schedule notifications at most 30 days ahead"));
         }
         Ok(at.max(now))
@@ -198,10 +198,8 @@ impl Schedule {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn at(value: &str) -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339(value)
-            .unwrap()
-            .with_timezone(&Utc)
+    fn at(value: &str) -> Timestamp {
+        Timestamp::parse(value).unwrap()
     }
     #[test]
     fn quiet_hours_wrap_midnight_and_preserve_urgent_delivery() {
@@ -236,6 +234,30 @@ mod tests {
             at("2026-11-01T08:00:00Z")
         );
     }
+
+    #[test]
+    fn quiet_hours_preserve_fractional_zone_offsets_and_round_up_to_the_next_minute() {
+        let settings = Settings {
+            quiet_enabled: true,
+            timezone: "Asia/Kathmandu".into(),
+            ..Settings::default()
+        };
+        settings.validate().unwrap();
+        assert_eq!(
+            settings.allowed_at(at("2026-11-09T20:00:30.123456789Z"), 1),
+            at("2026-11-10T02:15:00Z")
+        );
+        let minute = Settings {
+            quiet_enabled: true,
+            quiet_start: "12:00".into(),
+            quiet_end: "12:01".into(),
+            ..Settings::default()
+        };
+        assert_eq!(
+            minute.allowed_at(at("2026-11-09T12:00:30.123456789Z"), 1),
+            at("2026-11-09T12:01:00Z")
+        );
+    }
     #[test]
     fn ttl_is_bounded_and_cannot_extend_the_route_limit() {
         let now = at("2026-11-11T12:00:00Z");
@@ -243,7 +265,7 @@ mod tests {
         assert!(Schedule::default().expiry(0, now).is_none());
         assert_eq!(
             Schedule::default().expiry(60, now),
-            Some(now + chrono::Duration::seconds(60))
+            Some(now + time::Duration::seconds(60))
         );
         for value in ["0", "-1", "2592001", "1.5", "5m", ""] {
             headers.insert("x-relay-ttl", value.parse().unwrap());
@@ -253,11 +275,11 @@ mod tests {
         let schedule = Schedule::parse(&headers).unwrap();
         assert_eq!(
             schedule.expiry(60, now),
-            Some(now + chrono::Duration::seconds(60))
+            Some(now + time::Duration::seconds(60))
         );
         assert_eq!(
             schedule.expiry(0, now),
-            Some(now + chrono::Duration::seconds(120))
+            Some(now + time::Duration::seconds(120))
         );
         headers.append("x-relay-ttl", "60".parse().unwrap());
         assert!(Schedule::parse(&headers).is_err());
@@ -276,7 +298,7 @@ mod tests {
                 .unwrap()
                 .requested_time(now)
                 .unwrap(),
-            now + chrono::Duration::minutes(1)
+            now + time::Duration::minutes(1)
         );
         for value in ["-1", "2592001", "1.5", "5m", ""] {
             headers.insert("x-relay-delay", value.parse().unwrap());
