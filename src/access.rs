@@ -58,7 +58,12 @@ pub async fn manage<'a>(
     }
     Ok(())
 }
-pub async fn route(db: &PgPool, actor: &auth::Principal, id: Uuid, write: bool) -> Check {
+pub async fn route<'a>(
+    db: impl sqlx::Executor<'a, Database = sqlx::Postgres>,
+    actor: &auth::Principal,
+    id: Uuid,
+    write: bool,
+) -> Check {
     let allowed: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM routes WHERE id=$1 AND ($2 OR (CASE WHEN $4 THEN owner_user_id=$3 ELSE relay_route_view(id,$3) END)))")
         .bind(id).bind(actor.role == "admin").bind(actor.id).bind(write).fetch_one(db).await.map_err(db_error)?;
     if !allowed {

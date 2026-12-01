@@ -606,6 +606,7 @@ async fn ingest_files_inner(
 ) -> ApiResult<Value> {
     use axum::extract::FromRequest;
     let endpoint = upload_endpoint(&s, &slug, &headers).await?;
+    crate::attachment_policy::admission(&s.db).await?;
     static UPLOADS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
     let _permit = UPLOADS.try_acquire().map_err(|_| {
         err(

@@ -235,6 +235,18 @@ pub(crate) async fn create_channel(
     Json(input): Json<ChannelInput>,
 ) -> ApiResult<Value> {
     let principal = auth::authenticated(&h, &s).await?;
+    let mut tx = s.db.begin().await.map_err(db_error)?;
+    let result = create_channel_in(&s, &principal, &mut tx, input).await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(result)
+}
+
+pub(crate) async fn create_channel_in(
+    s: &AppState,
+    principal: &auth::Principal,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    input: ChannelInput,
+) -> ApiResult<Value> {
     valid_channel_name(&input.name).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     require_template_editor(&principal.role, &input.config, None)?;
     valid_config(&input.kind, &input.config, s.allow_http)
@@ -243,7 +255,6 @@ pub(crate) async fn create_channel(
         .await
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     let id = Uuid::new_v4();
-    let mut tx = s.db.begin().await.map_err(db_error)?;
     let encoded = secrets::seal_config(id, &input.kind, &input.config).map_err(|_| {
         err(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -258,34 +269,45 @@ pub(crate) async fn create_channel(
         .bind(input.enabled.unwrap_or(true))
         .bind(secrets::enabled())
         .bind(principal.id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(db_error)?;
-    audit::record(&mut tx, &principal, "channel.create", "channel", id, None)
+    audit::record(tx, principal, "channel.create", "channel", id, None)
         .await
         .map_err(db_error)?;
-    tx.commit().await.map_err(db_error)?;
     Ok(Json(json!({"id":id})))
 }
 pub(crate) async fn update_channel(
     State(s): State<AppState>,
     h: HeaderMap,
     Path(id): Path<Uuid>,
-    Json(mut input): Json<ChannelInput>,
+    Json(input): Json<ChannelInput>,
 ) -> ApiResult<Value> {
     let principal = auth::authenticated(&h, &s).await?;
-    valid_channel_name(&input.name).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     access::channel(&s.db, &principal, id, "edit").await?;
     let mut tx = s.db.begin().await.map_err(db_error)?;
+    update_channel_in(&s, &principal, &mut tx, id, input).await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(Json(json!({"ok":true})))
+}
+
+pub(crate) async fn update_channel_in(
+    s: &AppState,
+    principal: &auth::Principal,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: Uuid,
+    mut input: ChannelInput,
+) -> access::Check {
+    valid_channel_name(&input.name).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
     let old: Option<(Value, String, bool)> =
         sqlx::query_as("SELECT config,kind,secrets_encrypted FROM channels WHERE id=$1 FOR UPDATE")
             .bind(id)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await
             .map_err(db_error)?;
     let (old, old_kind, encrypted) =
         old.ok_or_else(|| err(StatusCode::NOT_FOUND, "Channel not found"))?;
-    access::channel(&mut *tx, &principal, id, "edit").await?;
+    access::channel(&mut **tx, principal, id, "edit").await?;
     let old = secrets::open_config(id, &old_kind, &old, encrypted).map_err(|_| {
         err(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -315,13 +337,13 @@ pub(crate) async fn update_channel(
     .bind(encoded)
     .bind(input.enabled.unwrap_or(true))
     .bind(secrets::enabled())
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .map_err(db_error)?;
     // A validated save is an explicit recovery action for this channel and both queues.
     sqlx::query("DELETE FROM channel_health WHERE channel_id=$1")
         .bind(id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(db_error)?;
     for query in [
@@ -330,16 +352,16 @@ pub(crate) async fn update_channel(
     ] {
         sqlx::query(query)
             .bind(id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(db_error)?;
     }
-    audit::record(&mut tx, &principal, "channel.update", "channel", id, None)
+    audit::record(tx, principal, "channel.update", "channel", id, None)
         .await
         .map_err(db_error)?;
-    tx.commit().await.map_err(db_error)?;
-    Ok(Json(json!({"ok":true})))
+    Ok(())
 }
+
 #[derive(Deserialize)]
 pub struct PauseInput {
     #[serde(default)]

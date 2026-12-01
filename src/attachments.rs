@@ -139,6 +139,13 @@ pub async fn store(
     event: Uuid,
     files: &[File],
 ) -> std::result::Result<(), (StatusCode, Json<Value>)> {
+    if !files.is_empty() {
+        let enabled: bool = sqlx::query_scalar("SELECT enabled FROM attachment_storage WHERE singleton FOR UPDATE")
+            .fetch_one(&mut **tx).await.map_err(db_error)?;
+        if !enabled {
+            return Err(err(StatusCode::FORBIDDEN, "File attachments are disabled by the administrator"));
+        }
+    }
     for (position, file) in files.iter().enumerate() {
         let result=sqlx::query("INSERT INTO event_attachments(id,event_id,position,name,content_type,sha256,data) VALUES($1,$2,$3,$4,$5,$6,$7)")
             .bind(Uuid::new_v4()).bind(event).bind(position as i32).bind(&file.name).bind(&file.content_type).bind(&file.sha256).bind(&file.data).execute(&mut **tx).await;
@@ -158,13 +165,18 @@ pub async fn store(
     Ok(())
 }
 pub async fn metadata(db: &PgPool, event: Uuid) -> sqlx::Result<Vec<Value>> {
-    let rows:Vec<(Value,)>=sqlx::query_as("SELECT jsonb_build_object('id',id,'name',name,'content_type',content_type,'size',octet_length(data),'sha256',sha256) FROM event_attachments WHERE event_id=$1 ORDER BY position")
+    let rows:Vec<(Value,)>=sqlx::query_as("SELECT jsonb_build_object('id',id,'name',name,'content_type',content_type,'size',size_bytes,'sha256',sha256,'available',purged_at IS NULL) FROM event_attachments WHERE event_id=$1 ORDER BY position")
         .bind(event).fetch_all(db).await?;
     Ok(rows.into_iter().map(|r| r.0).collect())
 }
-pub async fn for_delivery(db: &PgPool, delivery: Uuid) -> sqlx::Result<Vec<File>> {
-    sqlx::query_as("SELECT a.name,a.content_type,a.sha256,a.data FROM event_attachments a JOIN deliveries d ON d.event_id=a.event_id WHERE d.id=$1 ORDER BY a.position")
-        .bind(delivery).fetch_all(db).await
+pub async fn for_delivery(db: &PgPool, delivery: Uuid) -> Result<Vec<File>> {
+    let purged: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM event_attachments a JOIN deliveries d ON d.event_id=a.event_id WHERE d.id=$1 AND a.purged_at IS NOT NULL)")
+        .bind(delivery).fetch_one(db).await?;
+    if purged {
+        return Err(retry_policy::permanent("Attachment contents are no longer retained"));
+    }
+    Ok(sqlx::query_as("SELECT a.name,a.content_type,a.sha256,a.data FROM event_attachments a JOIN deliveries d ON d.event_id=a.event_id WHERE d.id=$1 ORDER BY a.position")
+        .bind(delivery).fetch_all(db).await?)
 }
 pub async fn download(
     State(s): State<AppState>,
@@ -173,14 +185,17 @@ pub async fn download(
 ) -> std::result::Result<axum::response::Response, (StatusCode, Json<Value>)> {
     let actor = auth::authenticated(&h, &s).await?;
     access::event(&s.db, &actor, event).await?;
-    let row: Option<(String, Vec<u8>)> =
-        sqlx::query_as("SELECT name,data FROM event_attachments WHERE event_id=$1 AND id=$2")
+    let row: Option<(String, Vec<u8>, bool)> =
+        sqlx::query_as("SELECT name,data,purged_at IS NOT NULL FROM event_attachments WHERE event_id=$1 AND id=$2")
             .bind(event)
             .bind(id)
             .fetch_optional(&s.db)
             .await
             .map_err(db_error)?;
-    let (name, data) = row.ok_or_else(|| err(StatusCode::NOT_FOUND, "Attachment not found"))?;
+    let (name, data, purged) = row.ok_or_else(|| err(StatusCode::NOT_FOUND, "Attachment not found"))?;
+    if purged {
+        return Err(err(StatusCode::GONE, "Attachment contents were removed after delivery"));
+    }
     let encoded = name
         .as_bytes()
         .iter()

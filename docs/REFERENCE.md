@@ -7,6 +7,18 @@ Channel and route lists show names, recipients and status with secondary actions
 
 ## Incoming events and delivery operations
 
+### Cloning and bulk configuration changes
+
+Use **⋯ → Clone** on a channel or route, choose a name and save. Channel clones securely reuse unchanged hidden credentials on the server and belong to the creator; sharing grants, history, manual pauses and automatic cooldowns are not copied. Cloning a channel requires Edit permission. The existing destination/proxy secret re-entry rules still apply if you change those settings in the clone draft. Route clones reuse the chosen settings and recipients and generate an independent permanent endpoint and secret key.
+
+On **Channels** or **Routes**, choose **Select channels/routes**, check up to 100 items, then **Edit selected**. **Select all shown** selects up to 100 editable matches. Search/tag changes and navigation clear selection. Read-only resources cannot be selected. Check only the fields you want to replace, review the proposed values, then apply them. Unchecked settings remain different on each item. Channel fields are restricted to those shared by every selected integration; proxy-mode choices are intersected too. Select required proxy fields when changing connection mode. Hidden values are never prefilled into bulk secret inputs or displayed in the review.
+
+Channel bulk changes support service credentials, URLs, Telegram topics, connection/proxy settings and enabled status. Changing a destination or proxy requires re-entering the affected hidden credentials, as with ordinary edits. Route bulk changes support enabled status, priority, rate limits, tags, icons, templates, validation rules, primary/fallback recipients, TTL, quiet hours and grouping. Recipient lists and validation rules are replaced in full; individual timing fields merge into each route's existing settings. Route names, endpoints and keys cannot be changed in bulk.
+
+Every selected resource must pass its normal authorization and configuration checks. The batch is atomic: a missing permission, invalid field or unavailable destination rolls back all changes and audit records. A successful channel save also clears its automatic cooldown, preserving manual pauses and explicit schedules.
+
+API: `PATCH /api/channels/bulk` accepts `{"ids":["UUID"],"changes":{"config":{"message_thread_id":"42"}}}`. Top-level channel changes are `config` and `enabled`. Config keys omitted from the patch remain unchanged; `null` removes an optional key. `PATCH /api/routes/bulk` accepts the same envelope with route fields, for example `{"ids":["UUID"],"changes":{"required_tag":"production","delivery_settings":{"ttl_seconds":3600}}}`. Both return `{"updated":1}` and reject empty, duplicate or oversized selections. `POST /api/channels/{id}/clone` accepts a normal channel draft; unchanged masked credentials are resolved only after source Edit authorization and destination validation.
+
 **Incoming webhooks** shows accepted events even when `queued` is zero. Filter by route, routing result or title/message text and inspect the original routing report. Older events remain visible with a legacy diagnostic label. Invalid requests and failed authentication are not stored as events.
 
 In **Routes → Test webhook**, **Preview routing** shows which recipients would receive a payload without storing an event or sending messages. **Send test webhook** creates real deliveries. Optional priority defaults to 3; tags remain UI metadata only.
@@ -186,6 +198,15 @@ curl https://relay.example.com/h/ROUTE_SLUG/files \
 ```
 
 Files are stored in the existing private PostgreSQL database; no public download service or extra filesystem volume is required. The shared storage budget is **1 GiB**, charging at least 4 KiB per file to bound tiny-file metadata as well. Budget accounting is transactional across replicas. A full budget returns `507` and rolls back the incoming event; oversize uploads return `413`. The database operator can adjust `attachment_storage.limit_bytes` without deleting files. Existing files are retained if the limit is lowered below current use; new uploads wait until enough capacity is freed.
+
+Administrators can change two independent controls under **Settings → File attachments**:
+
+- **Accept file uploads**: disabling this rejects new `/h/{slug}/files` requests with `403` before parsing the upload. JSON/text webhooks and previously queued attachments continue normally. Admission is checked again inside the ingestion transaction.
+- **Keep files in history after delivery**: disabling this removes binary contents after all primary and fallback deliveries finish, including completed files already in history. Background cleanup runs every minute in bounded batches. Paused, scheduled, grouped, active and retrying deliveries keep their required bytes. Re-enabling history does not recover removed files.
+
+Both controls default to enabled on upgrade. `GET /api/attachments/settings` returns their current `enabled`/`retain_history` values plus `bytes_used`/`limit_bytes`; administrator-only `PUT` accepts the two booleans. Changes are audited without secret values and persist in PostgreSQL/full backups. Configuration exports do not include these global controls.
+
+With history disabled, names, original sizes and SHA-256 values remain as small metadata records until normal event retention expires. Removed files have `available:false`, return `410` from downloads, and cannot be manually retried; batch retry previews exclude them. Submit the original files again for a new delivery. Cleanup and retry admission share a database lock so a concurrent retry cannot silently send text without its attachments. Binary storage charges are released down to the existing 4 KiB metadata minimum; PostgreSQL can reuse freed space, while its files on disk may not immediately shrink.
 
 Pauses, explicit schedules, quiet hours and fallback preserve the original bytes. Grouping combines events only when their complete ordered file sets match by filename, content type and SHA-256; different file sets form separate groups, including in digests. A grouped delivery forwards one copy of the shared file set. Uploads count against the route quota and include file fingerprints in idempotency checks. Reusing an `Idempotency-Key` with different bytes or file metadata returns `409`.
 
