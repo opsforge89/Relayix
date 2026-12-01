@@ -115,8 +115,18 @@ try:
     ok(live['endpoint'],{'message':'Text still accepted'},headers={'X-Relay-Key':live['token']})
     ok('/api/attachments/settings',{'enabled':True,'retain_history':False},method='PUT')
     status,pending=upload(live,blob);assert status==200
+    grouped=route('Grouped attachment policy',[source],delivery_settings={'dedup_seconds':300})
+    if time.time()%300>295:time.sleep(301-time.time()%300)
+    status,leader=upload(grouped,blob);assert status==200
+    status,follower=upload(grouped,blob);assert status==200 and follower.get('grouped')
+    forbidden=channel('Attachment fallback primary',config={'url':'http://mock:8000','mode':'bot','bot_token':credentials['mattermost_token'],'target':'channel','channel_id':'forbidden'})
+    fallback=route('Attachment fallback policy',[forbidden],fallback_channel_ids=[source])
+    status,fallback_event=upload(fallback,blob);assert status==200
     status,sentinel=upload(empty,blob);assert status==200
     wait(lambda:not metadata(sentinel['event_id'])['available'])
+    assert metadata(leader['event_id'])['available'] and metadata(follower['event_id'])['available']
+    assert metadata(fallback_event['event_id'])['available']
+    wait(lambda:any(d['channel_id']==source and d['status']=='queued' for d in ok('/api/deliveries?route_id='+fallback['id'])['items']))
     pending_meta=metadata(pending['event_id']);assert pending_meta['available'] and pending_meta['size']==len(blob)
     req=urllib.request.Request(BASE+'/api/events/'+pending['event_id']+'/attachments/'+pending_meta['id'],headers={'Authorization':'Bearer '+credentials['admin_token']})
     with urllib.request.urlopen(req) as response:assert response.read()==blob

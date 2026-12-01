@@ -82,7 +82,9 @@ pub async fn cleanup(db: &PgPool) -> Result<()> {
         if !acquired {
             continue;
         }
-        sqlx::query("UPDATE event_attachments a SET data=''::bytea,purged_at=NOW() FROM events e LEFT JOIN event_groups g ON g.id=e.group_id WHERE a.event_id=e.id AND COALESCE(g.leader_event_id,e.id)=$1 AND a.purged_at IS NULL AND NOT EXISTS(SELECT 1 FROM deliveries d JOIN events member ON member.id=d.event_id WHERE (member.id=$1 OR member.group_id=(SELECT group_id FROM events WHERE id=$1)) AND d.status IN ('queued','processing'))")
+        // A concurrent event deletion may hold file rows while awaiting the budget lock.
+        // Skip those rows to preserve the same lock order without blocking that deletion.
+        sqlx::query("WITH removable AS (SELECT a.id FROM event_attachments a JOIN events e ON a.event_id=e.id LEFT JOIN event_groups g ON g.id=e.group_id WHERE COALESCE(g.leader_event_id,e.id)=$1 AND a.purged_at IS NULL AND NOT EXISTS(SELECT 1 FROM deliveries d JOIN events member ON member.id=d.event_id WHERE (member.id=$1 OR member.group_id=(SELECT group_id FROM events WHERE id=$1)) AND d.status IN ('queued','processing')) FOR UPDATE OF a SKIP LOCKED) UPDATE event_attachments a SET data=''::bytea,purged_at=NOW() FROM removable r WHERE a.id=r.id")
             .bind(leader).execute(&mut *tx).await?;
     }
     tx.commit().await?;
