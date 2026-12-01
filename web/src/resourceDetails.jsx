@@ -54,7 +54,7 @@ export function ChannelActions({channel,busy,onClone,onTest,onEdit,onDelete,onDi
  if(p.send)items.push({label:'Send test',icon:Send,disabled:busy,action:()=>onTest(channel.id)});
  if(p.edit)items.push({label:'Diagnostics',icon:Activity,disabled:busy||diagnostics[channel.id]?.busy,action:()=>onDiagnose(channel)});
  if(editable)items.push({label:paused?'Resume':'Pause',icon:paused?Play:Pause,disabled:busy,action:()=>paused?onResume(channel):onPause(channel)},{label:'Edit',icon:Pencil,disabled:busy,action:()=>onEdit(channel)});
- if(editable)items.push({label:'Clone',ariaLabel:`Clone channel ${channel.name}`,icon:CopyPlus,disabled:busy,action:()=>onClone(channel)});
+ if(editable&&p.send)items.push({label:'Clone',ariaLabel:`Clone channel ${channel.name}`,icon:CopyPlus,disabled:busy,action:()=>onClone(channel)});
  if(p.manage)items.push({label:'Access',icon:Users,disabled:busy,action:()=>onAccess(channel)},{label:'Delete channel',ariaLabel:`Delete channel ${channel.name}`,icon:Trash2,danger:true,disabled:busy||channel.config?.body_template==='********',action:()=>onDelete(channel)});
  return <ActionMenu label={`Channel actions ${channel.name}`} items={items}/>;
 }

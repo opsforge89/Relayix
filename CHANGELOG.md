@@ -2,6 +2,7 @@
 
 ## 0.17.0 Beta — 2026-12-01
 
+- Require both Edit and Send rights to clone credentials, preserving independent channel permissions.
 - Clone channels with their existing configuration and hidden credentials, keeping copies private to their creator and leaving sharing, history and pauses behind. Route clones continue to generate independent webhook endpoints and keys.
 - Select up to 100 channels or routes and apply common field changes with a review step. Preserve unchecked settings, check every resource permission and configuration, and commit the entire batch atomically.
 - Support bulk destination URLs, credentials, Telegram topics, proxy settings, enabled status, route recipients, templates, tags, priorities, timing and grouping. Keep the existing secret re-entry rules when changing destinations or proxies.

@@ -75,6 +75,8 @@ try:
     assert request('/api/attachments/settings',session=session)[0]==403
     assert request('/api/attachments/settings',{'enabled':False,'retain_history':False},method='PUT',session=session)[0]==403
     assert request('/api/channels/'+pair[0]+'/clone',{'name':'Forbidden clone','kind':old['kind'],'config':old['config']},session=session)[0]==403
+    ok('/api/channels/'+pair[0]+'/access',{'owner_user_id':None,'grants':[{'user_id':uid,'can_view':True,'can_edit':True,'can_send':False}]},method='PUT')
+    assert request('/api/channels/'+pair[0]+'/clone',{'name':'Edit-only clone','kind':old['kind'],'config':old['config']},session=session)[0]==403
     ok('/api/channels/'+pair[0]+'/access',{'owner_user_id':None,'grants':[{'user_id':uid,'can_view':True,'can_edit':True,'can_send':True}]},method='PUT')
     assert request('/api/channels/bulk',{'ids':pair,'changes':{'enabled':False}},method='PATCH',session=session)[0]==403
     assert all(listed(cid)['enabled'] for cid in pair)  # First permitted update must roll back.

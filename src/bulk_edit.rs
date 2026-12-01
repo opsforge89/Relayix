@@ -199,12 +199,16 @@ pub async fn clone_channel(
     let actor = auth::authenticated(&h, &s).await?;
     let mut tx = s.db.begin().await.map_err(db_error)?;
     access::channel(&mut *tx, &actor, id, "edit").await?;
+    access::channel(&mut *tx, &actor, id, "send").await?;
     let (kind, stored, encrypted): (String, Value, bool) =
         sqlx::query_as("SELECT kind,config,secrets_encrypted FROM channels WHERE id=$1 FOR SHARE")
             .bind(id)
             .fetch_one(&mut *tx)
             .await
             .map_err(db_error)?;
+    // Sharing changes also lock the source row; recheck after any lock wait.
+    access::channel(&mut *tx, &actor, id, "edit").await?;
+    access::channel(&mut *tx, &actor, id, "send").await?;
     let old = secrets::open_config(id, &kind, &stored, encrypted).map_err(|_| {
         err(
             StatusCode::INTERNAL_SERVER_ERROR,
