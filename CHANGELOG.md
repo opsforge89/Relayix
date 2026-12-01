@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.17.0 Beta — 2026-12-01
+
+- Clone channels with their existing configuration and hidden credentials, keeping copies private to their creator and leaving sharing, history and pauses behind. Route clones continue to generate independent webhook endpoints and keys.
+- Select up to 100 channels or routes and apply common field changes with a review step. Preserve unchecked settings, check every resource permission and configuration, and commit the entire batch atomically.
+- Support bulk destination URLs, credentials, Telegram topics, proxy settings, enabled status, route recipients, templates, tags, priorities, timing and grouping. Keep the existing secret re-entry rules when changing destinations or proxies.
+- Add administrator controls for accepting file uploads and retaining completed attachment contents. Preserve queued/scheduled/retrying/fallback files until completion, then optionally clear binary data while retaining metadata and preventing retries without the original files.
+- Account for reclaimed attachment space, preserve grouping and idempotency metadata, and keep existing settings enabled by default on upgrade.
+
 ## 0.16.0 Beta — 2026-12-01
 
 - Send Telegram JPEG and PNG attachments as native photos through direct/HTTP Bot API (`sendPhoto`) and MTProto/WEB transports; retain document delivery for other content types.

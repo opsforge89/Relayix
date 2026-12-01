@@ -177,6 +177,14 @@ pub(crate) async fn retry(
 ) -> ApiResult<Value> {
     let actor = auth::authenticated(&h, &s).await?;
     access::delivery(&s.db, &actor, id, true).await?;
+    let purged: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM event_attachments a JOIN deliveries d ON d.event_id=a.event_id WHERE d.id=$1 AND a.purged_at IS NOT NULL)")
+        .bind(id).fetch_one(&s.db).await.map_err(db_error)?;
+    if purged {
+        return Err(err(
+            StatusCode::CONFLICT,
+            "Attachment contents are no longer retained; submit the files again",
+        ));
+    }
     let result=sqlx::query("UPDATE deliveries SET status='queued',next_attempt_at=GREATEST(NOW(),not_before),locked_at=NULL,error=NULL,error_category=NULL,cycle_attempts=0,last_error_at=NULL,retry_generation=retry_generation+1 WHERE id=$1 AND (expires_at IS NULL OR expires_at>NOW()) AND (status='failed' OR (status='queued' AND error IS NOT NULL))").bind(id).execute(&s.db).await.map_err(db_error)?;
     if result.rows_affected() == 0 {
         return Err(err(

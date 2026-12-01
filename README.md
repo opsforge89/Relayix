@@ -12,7 +12,8 @@ Relayix receives webhooks and delivers notifications to your messengers and serv
 
 - 13 integrations, including Telegram, Mattermost, Slack, Discord, Matrix and email.
 - One webhook for multiple recipients, with optional titles, tags and priority.
-- Native photos and documents for Telegram, and files for Mattermost bot/API, with durable private attachment history.
+- Native photos and documents for Telegram, and files for Mattermost bot/API, with optional upload admission and completed-file history.
+- Channel/route cloning and atomic bulk configuration edits for up to 100 selected resources.
 - Automatic Telegram and Mattermost formatting for bold text and links.
 - Delivery history, per-channel diagnostics, retries and fallback recipients.
 - Message templates with categorized JSON fields, computed test status, preview and version history.
@@ -61,7 +62,7 @@ The minimum payload is `{"message":"..."}`. Add an optional `title` and/or `tags
 
 ## Update
 
-Release image: `ghcr.io/opsforge89/relayix:0.16.0`.
+Release image: `ghcr.io/opsforge89/relayix:0.17.0`.
 
 Change the app image tag in `compose.yaml`, then run:
 

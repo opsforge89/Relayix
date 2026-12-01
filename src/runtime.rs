@@ -127,6 +127,7 @@ pub async fn maintenance(db: PgPool, days: u32, mut stop: tokio::sync::watch::Re
             sqlx::query("DELETE FROM login_attempts WHERE window_started_at<NOW()-INTERVAL '15 minutes'").execute(&db).await?;
             sqlx::query("DELETE FROM sessions WHERE expires_at<NOW()").execute(&db).await?;
             expiration::expire(&db).await?;
+            attachment_policy::cleanup(&db).await?;
             sqlx::query("DELETE FROM audit_log WHERE id IN (SELECT id FROM audit_log WHERE created_at<NOW()-INTERVAL '180 days' ORDER BY created_at LIMIT 1000)").execute(&db).await?;
             if days>0 {
                 // Bound each sweep and preserve events that still have pending work.

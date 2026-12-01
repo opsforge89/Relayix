@@ -245,17 +245,37 @@ pub(crate) async fn update_route(
 ) -> ApiResult<Value> {
     let actor = auth::authenticated(&h, &s).await?;
     access::route_recipients(&s.db, &actor, id).await?;
+    let mut tx = s.db.begin().await.map_err(db_error)?;
+    update_route_in(&actor, &mut tx, id, input).await?;
+    tx.commit().await.map_err(db_error)?;
+    Ok(Json(json!({"ok":true})))
+}
+
+pub(crate) async fn update_route_in(
+    actor: &auth::Principal,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    id: Uuid,
+    input: RouteInput,
+) -> access::Check {
     valid_route(&input).map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
-    access::recipients(&s.db, &actor, &input.channel_ids).await?;
-    access::recipients(&s.db, &actor, &input.fallback_channel_ids).await?;
-    let old: Option<(String,)> = sqlx::query_as("SELECT slug FROM routes WHERE id=$1")
+    let old: Option<(String,)> = sqlx::query_as("SELECT slug FROM routes WHERE id=$1 FOR UPDATE")
         .bind(id)
-        .fetch_optional(&s.db)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(db_error)?;
     let old = old
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "Route not found"))?
         .0;
+    access::route(&mut **tx, actor, id, true).await?;
+    let old_recipients: Vec<Uuid> = sqlx::query_scalar("SELECT channel_id FROM route_channels WHERE route_id=$1 UNION SELECT channel_id FROM route_fallback_channels WHERE route_id=$1")
+        .bind(id).fetch_all(&mut **tx).await.map_err(db_error)?;
+    for cid in old_recipients
+        .iter()
+        .chain(&input.channel_ids)
+        .chain(&input.fallback_channel_ids)
+    {
+        access::channel(&mut **tx, actor, *cid, "send").await?;
+    }
     if input
         .slug
         .as_ref()
@@ -267,47 +287,46 @@ pub(crate) async fn update_route(
             "Existing webhook endpoints cannot be changed",
         ));
     }
-    let mut tx = s.db.begin().await.map_err(db_error)?;
     sqlx::query("UPDATE routes SET name=$2,enabled=$3,min_priority=$4,required_tag=$5,icon=COALESCE($6,icon),message_template_id=$7,payload_rules=$8,rate_limit_per_minute=COALESCE($9,rate_limit_per_minute) WHERE id=$1")
- .bind(id).bind(input.name.trim()).bind(input.enabled.unwrap_or(true)).bind(input.min_priority.unwrap_or(1).clamp(1,5)).bind(input.required_tag.map(|t|t.trim().to_owned()).filter(|t|!t.is_empty())).bind(input.icon.as_deref()).bind(input.template_id).bind(json!(input.payload_rules)).bind(input.rate_limit_per_minute).execute(&mut *tx).await.map_err(db_error)?;
+ .bind(id).bind(input.name.trim()).bind(input.enabled.unwrap_or(true)).bind(input.min_priority.unwrap_or(1).clamp(1,5)).bind(input.required_tag.map(|t|t.trim().to_owned()).filter(|t|!t.is_empty())).bind(input.icon.as_deref()).bind(input.template_id).bind(json!(input.payload_rules)).bind(input.rate_limit_per_minute).execute(&mut **tx).await.map_err(db_error)?;
     sqlx::query("DELETE FROM route_channels WHERE route_id=$1")
         .bind(id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(db_error)?;
     sqlx::query("UPDATE routes SET delivery_settings=COALESCE($2,delivery_settings) WHERE id=$1")
         .bind(id)
         .bind(&input.delivery_settings)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(db_error)?;
     for cid in input.channel_ids {
         sqlx::query("INSERT INTO route_channels(route_id,channel_id) VALUES($1,$2)")
             .bind(id)
             .bind(cid)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(db_error)?;
     }
     sqlx::query("DELETE FROM route_fallback_channels WHERE route_id=$1")
         .bind(id)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(db_error)?;
     for cid in input.fallback_channel_ids {
         sqlx::query("INSERT INTO route_fallback_channels(route_id,channel_id) VALUES($1,$2)")
             .bind(id)
             .bind(cid)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(db_error)?;
     }
-    audit::record(&mut tx, &actor, "route.update", "route", id, None)
+    audit::record(tx, actor, "route.update", "route", id, None)
         .await
         .map_err(db_error)?;
-    tx.commit().await.map_err(db_error)?;
-    Ok(Json(json!({"ok":true})))
+    Ok(())
 }
+
 pub(crate) async fn delete_route(
     State(s): State<AppState>,
     h: HeaderMap,
