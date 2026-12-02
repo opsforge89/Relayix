@@ -62,7 +62,7 @@ The minimum payload is `{"message":"..."}`. Add an optional `title` and/or `tags
 
 ## Update
 
-Release image: `ghcr.io/opsforge89/relayix:0.17.0`.
+Release image: `ghcr.io/opsforge89/relayix:0.17.1`.
 
 Change the app image tag in `compose.yaml`, then run:
 

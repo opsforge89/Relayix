@@ -193,10 +193,17 @@ pub(crate) fn restore_masked(
             .chain(old.as_object())
             .flat_map(|fields| fields.keys())
             .filter(|key| {
-                matches!(
-                    key.as_str(),
-                    "url" | "host" | "port" | "tls" | "webproxy_address"
-                ) || key.starts_with("proxy_")
+                matches!(key.as_str(), "url" | "host" | "port" | "tls")
+                    || key.starts_with("proxy_")
+                        && !matches!(
+                            key.as_str(),
+                            "proxy_type"
+                                | "proxy_host"
+                                | "proxy_port"
+                                | "proxy_username"
+                                | "proxy_password"
+                                | "proxy_secret"
+                        )
             })
             .any(|key| {
                 let value = config.get(key);
@@ -213,7 +220,7 @@ pub(crate) fn restore_masked(
         .any(|key| config.get(key).and_then(Value::as_str) == Some("********"));
     if destination_changed && has_masked {
         return Err(anyhow!(
-            "Re-enter all masked secrets when changing the channel type, destination or proxy settings"
+            "Re-enter masked secrets when changing the integration type, service destination or unsupported proxy options"
         ));
     }
     for key in providers::SECRET_FIELDS
@@ -795,21 +802,14 @@ mod access_tests {
         for (field, value) in [
             ("port", json!(465)),
             ("tls", json!("none")),
-            ("proxy_type", json!("none")),
-            ("proxy_host", json!("other.example.org")),
-            ("proxy_port", json!(8080)),
-            ("proxy_username", json!("other")),
-            ("proxy_password", json!("other")),
-            ("proxy_secret", json!("other")),
             ("proxy_future_setting", json!("other")),
-            ("webproxy_address", json!("other.example.org")),
         ] {
             let mut edited = stored.clone();
             mask(&mut edited);
             edited[field] = value;
             assert!(restore_masked(&mut edited, &stored, "gotify", "gotify").is_err());
         }
-        for field in ["host", "port", "proxy_type", "proxy_host", "proxy_port"] {
+        for field in ["host", "port"] {
             let mut edited = stored.clone();
             mask(&mut edited);
             edited.as_object_mut().unwrap().remove(field);
@@ -818,6 +818,48 @@ mod access_tests {
         let mut edited = stored.clone();
         mask(&mut edited);
         assert!(restore_masked(&mut edited, &stored, "webhook", "gotify").is_err());
+    }
+    #[test]
+    fn changing_proxy_settings_preserves_unrelated_masked_secrets() {
+        let stored = json!({
+            "bot_token":"bot-private", "api_hash":"application-private",
+            "proxy_type":"http", "proxy_host":"proxy.example.org", "proxy_port":3128,
+            "proxy_username":"old-user", "proxy_password":"old-password", "proxy_secret":"old-secret"
+        });
+        for (field, value) in [
+            ("proxy_username", json!("replacement")),
+            ("proxy_password", json!("replacement")),
+            ("proxy_secret", json!("replacement")),
+            ("proxy_host", json!("203.0.113.10")),
+            ("proxy_port", json!(8080)),
+            ("proxy_type", json!("mtproto")),
+            ("webproxy_address", json!("proxy.example.net")),
+        ] {
+            let mut edited = stored.clone();
+            mask(&mut edited);
+            edited[field] = value.clone();
+            restore_masked(&mut edited, &stored, "telegram", "telegram").unwrap();
+            let mut expected = stored.clone();
+            expected[field] = value;
+            assert_eq!(edited, expected);
+        }
+        let mut cleared = stored.clone();
+        mask(&mut cleared);
+        cleared.as_object_mut().unwrap().remove("proxy_username");
+        cleared.as_object_mut().unwrap().remove("proxy_password");
+        restore_masked(&mut cleared, &stored, "telegram", "telegram").unwrap();
+        assert_eq!(cleared["bot_token"], stored["bot_token"]);
+        assert!(cleared.get("proxy_username").is_none());
+        assert!(cleared.get("proxy_password").is_none());
+
+        let mut redirected = stored.clone();
+        mask(&mut redirected);
+        redirected["proxy_username"] = json!("replacement");
+        redirected["proxy_password"] = json!("replacement");
+        redirected["url"] = json!("https://other.example.org");
+        let before = redirected.clone();
+        assert!(restore_masked(&mut redirected, &stored, "telegram", "telegram").is_err());
+        assert_eq!(redirected, before);
     }
     #[test]
     fn unchanged_destinations_preserve_masks_and_explicit_secrets_allow_retargeting() {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.1 Beta — 2026-12-02
+
+- Allow changing proxy IP/host, port, connection mode, WEB-proxy address and credentials without re-entering each channel's bot token or other hidden credentials. Apply the same behavior to ordinary edits, bulk edits, clones and draft diagnostics.
+- Retain secret re-entry checks for integration/service destination changes and unknown proxy fields, plus normal proxy validation and outbound network checks.
+- Make bulk review text specific to channels or routes and keep its summary compact.
+- Cover changing proxy addresses, ports and credentials across 13 channels while preserving distinct tokens and topics, plus real authenticated proxy delivery and browser review regressions.
+
 ## 0.17.0 Beta — 2026-12-01
 
 - Require both Edit and Send rights to clone credentials, preserving independent channel permissions.
