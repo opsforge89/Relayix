@@ -1,5 +1,6 @@
 """Channel/route cloning, explicit bulk review, mobile selection and attachment controls."""
 import os
+import socket
 import uuid
 from playwright.sync_api import sync_playwright,expect
 from runtime import credentials
@@ -70,7 +71,7 @@ with sync_playwright() as p:
         for i,name in enumerate(proxy_names):
             value=ok(api.post('/api/channels',data={'name':name,'kind':'telegram','config':{
                 'bot_token':str(i)+':'+uuid.uuid4().hex,'chat_id':str(i+200),'message_thread_id':str(i+10),
-                'proxy_type':'http','proxy_host':'proxy','proxy_port':'3128',
+                'proxy_type':'http','proxy_host':'proxy','proxy_port':'3129',
                 'proxy_username':'old-'+uuid.uuid4().hex,'proxy_password':'old-'+uuid.uuid4().hex}}))
             proxy_ids.append(value['id']);channels.append(value['id'])
         page.get_by_role('button',name='Refresh data',exact=True).click()
@@ -78,6 +79,10 @@ with sync_playwright() as p:
         for name in proxy_names:page.get_by_label('Select channel '+name,exact=True).check()
         page.get_by_role('button',name='Edit selected',exact=True).click()
         dialog=page.get_by_role('dialog',name='Edit 13 channels',exact=True)
+        proxy_ip=socket.gethostbyname('proxy')
+        for label,value in [('Proxy host',proxy_ip),('Proxy port','3128')]:
+            dialog.get_by_label('Change '+label,exact=True).check()
+            dialog.get_by_label(label,exact=True).fill(value)
         for label,key in [('Proxy login','proxy_username'),('Proxy password','proxy_password')]:
             dialog.get_by_label('Change '+label,exact=True).check()
             dialog.get_by_label(label,exact=True).fill(credentials[key])
@@ -93,6 +98,8 @@ with sync_playwright() as p:
             assert rotated[cid]['config']['chat_id']==str(i+200)
             assert rotated[cid]['config']['message_thread_id']==str(i+10)
             assert rotated[cid]['config']['bot_token']=='********'
+            assert rotated[cid]['config']['proxy_host']==proxy_ip
+            assert rotated[cid]['config']['proxy_port']=='3128'
 
         page.locator('nav').get_by_role('button',name='Routes',exact=True).click()
         page.get_by_role('button',name='Route actions '+route_names[0],exact=True).click()

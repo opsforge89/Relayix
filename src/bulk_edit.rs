@@ -235,8 +235,9 @@ mod tests {
         restore_masked(&mut patched, &old, "telegram", "telegram").unwrap();
         assert_eq!(patched["bot_token"], "private");
         assert_eq!(patched["message_thread_id"], "42");
-        let mut redirected = channel_patch(&old, &json!({"proxy_type":"http"})).unwrap();
-        assert!(restore_masked(&mut redirected, &old, "telegram", "telegram").is_err());
+        let mut proxied = channel_patch(&old, &json!({"proxy_type":"http"})).unwrap();
+        restore_masked(&mut proxied, &old, "telegram", "telegram").unwrap();
+        assert_eq!(proxied["bot_token"], "private");
         let mut explicit = channel_patch(
             &old,
             &json!({"proxy_type":"http", "bot_token":"replacement"}),
@@ -244,13 +245,16 @@ mod tests {
         .unwrap();
         restore_masked(&mut explicit, &old, "telegram", "telegram").unwrap();
         assert_eq!(explicit["bot_token"], "replacement");
+        let service = json!({"url":"https://old.example.org", "token":"private"});
+        let mut redirected = channel_patch(&service, &json!({"url":"https://new.example.org"})).unwrap();
+        assert!(restore_masked(&mut redirected, &service, "gotify", "gotify").is_err());
         assert!(channel_patch(&old, &Value::Null).is_err());
         assert!(channel_patch(&old, &json!([])).is_err());
     }
 
     #[test]
-    fn bulk_proxy_auth_rotation_keeps_each_channels_own_token_and_topic() {
-        let patch = json!({"proxy_username":"new-user", "proxy_password":"new-password"});
+    fn bulk_proxy_changes_keep_each_channels_own_token_and_topic() {
+        let patch = json!({"proxy_host":"203.0.113.10", "proxy_port":8080, "proxy_username":"new-user", "proxy_password":"new-password"});
         for index in 0..13 {
             let old = json!({
                 "bot_token":format!("private-bot-{index}"), "chat_id":format!("chat-{index}"),
@@ -261,8 +265,9 @@ mod tests {
             let mut config = channel_patch(&old, &patch).unwrap();
             restore_masked(&mut config, &old, "telegram", "telegram").unwrap();
             let mut expected = old;
-            expected["proxy_username"] = patch["proxy_username"].clone();
-            expected["proxy_password"] = patch["proxy_password"].clone();
+            for key in ["proxy_host", "proxy_port", "proxy_username", "proxy_password"] {
+                expected[key] = patch[key].clone();
+            }
             assert_eq!(config, expected);
         }
     }
