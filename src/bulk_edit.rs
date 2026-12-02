@@ -246,7 +246,8 @@ mod tests {
         restore_masked(&mut explicit, &old, "telegram", "telegram").unwrap();
         assert_eq!(explicit["bot_token"], "replacement");
         let service = json!({"url":"https://old.example.org", "token":"private"});
-        let mut redirected = channel_patch(&service, &json!({"url":"https://new.example.org"})).unwrap();
+        let mut redirected =
+            channel_patch(&service, &json!({"url":"https://new.example.org"})).unwrap();
         assert!(restore_masked(&mut redirected, &service, "gotify", "gotify").is_err());
         assert!(channel_patch(&old, &Value::Null).is_err());
         assert!(channel_patch(&old, &json!([])).is_err());
@@ -265,7 +266,12 @@ mod tests {
             let mut config = channel_patch(&old, &patch).unwrap();
             restore_masked(&mut config, &old, "telegram", "telegram").unwrap();
             let mut expected = old;
-            for key in ["proxy_host", "proxy_port", "proxy_username", "proxy_password"] {
+            for key in [
+                "proxy_host",
+                "proxy_port",
+                "proxy_username",
+                "proxy_password",
+            ] {
                 expected[key] = patch[key].clone();
             }
             assert_eq!(config, expected);

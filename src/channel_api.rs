@@ -193,15 +193,17 @@ pub(crate) fn restore_masked(
             .chain(old.as_object())
             .flat_map(|fields| fields.keys())
             .filter(|key| {
-                matches!(
-                    key.as_str(),
-                    "url" | "host" | "port" | "tls"
-                ) || key.starts_with("proxy_")
-                    && !matches!(
-                        key.as_str(),
-                        "proxy_type" | "proxy_host" | "proxy_port"
-                            | "proxy_username" | "proxy_password" | "proxy_secret"
-                    )
+                matches!(key.as_str(), "url" | "host" | "port" | "tls")
+                    || key.starts_with("proxy_")
+                        && !matches!(
+                            key.as_str(),
+                            "proxy_type"
+                                | "proxy_host"
+                                | "proxy_port"
+                                | "proxy_username"
+                                | "proxy_password"
+                                | "proxy_secret"
+                        )
             })
             .any(|key| {
                 let value = config.get(key);
