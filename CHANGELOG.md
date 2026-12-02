@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.1 Beta — 2026-12-02
+
+- Allow proxy login, password and secret rotation at an unchanged proxy endpoint without re-entering each channel's bot token or other hidden credentials. Apply the same behavior to ordinary edits, bulk edits, clones and draft diagnostics.
+- Retain secret re-entry checks for channel/destination changes, proxy addresses, connection modes and unknown proxy fields.
+- Make bulk review text specific to channels or routes and keep its summary compact.
+- Cover rotating proxy credentials across 13 channels while preserving distinct tokens and topics, plus real authenticated proxy delivery and browser review regressions.
+
 ## 0.17.0 Beta — 2026-12-01
 
 - Require both Edit and Send rights to clone credentials, preserving independent channel permissions.

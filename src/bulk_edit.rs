@@ -249,6 +249,25 @@ mod tests {
     }
 
     #[test]
+    fn bulk_proxy_auth_rotation_keeps_each_channels_own_token_and_topic() {
+        let patch = json!({"proxy_username":"new-user", "proxy_password":"new-password"});
+        for index in 0..13 {
+            let old = json!({
+                "bot_token":format!("private-bot-{index}"), "chat_id":format!("chat-{index}"),
+                "message_thread_id":index+1, "proxy_type":"http",
+                "proxy_host":"proxy.example.org", "proxy_port":3128,
+                "proxy_username":format!("old-user-{index}"), "proxy_password":format!("old-password-{index}")
+            });
+            let mut config = channel_patch(&old, &patch).unwrap();
+            restore_masked(&mut config, &old, "telegram", "telegram").unwrap();
+            let mut expected = old;
+            expected["proxy_username"] = patch["proxy_username"].clone();
+            expected["proxy_password"] = patch["proxy_password"].clone();
+            assert_eq!(config, expected);
+        }
+    }
+
+    #[test]
     fn bulk_routes_preserve_unselected_fields_and_reject_identity_changes() {
         let mut route = json!({"name":"Original", "slug":"keep", "min_priority":1,
             "delivery_settings":{"ttl_seconds":60,"timezone":"UTC"}, "template_id":Uuid::new_v4()});

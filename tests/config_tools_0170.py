@@ -86,6 +86,25 @@ try:
     assert request('/api/channels/bulk',{'ids':[source,source],'changes':{'enabled':False}},method='PATCH')[0]==400
     assert request('/api/channels/bulk',{'ids':[source],'changes':{}},method='PATCH')[0]==400
 
+    # Rotating proxy credentials must preserve masked provider credentials and destinations.
+    proxied=[]
+    for i in range(13):
+        cfg={'url':'http://mock:8000','mode':'bot','bot_token':credentials['mattermost_token'],
+             'target':'channel','channel_id':'proxyrotation'+str(i)+suffix[:8],
+             'proxy_type':'http','proxy_host':'proxy','proxy_port':'3128',
+             'proxy_username':'old-'+uuid.uuid4().hex,'proxy_password':'old-'+uuid.uuid4().hex}
+        proxied.append(channel('Proxy rotation '+str(i),config=cfg))
+    before_proxy={cid:listed(cid)['config'] for cid in proxied}
+    ok('/api/channels/bulk',{'ids':proxied,'changes':{'config':{
+        'proxy_username':credentials['proxy_username'],'proxy_password':credentials['proxy_password']}}},method='PATCH')
+    for cid in proxied:
+        assert listed(cid)['config']==before_proxy[cid]  # Secret replacements remain masked.
+        ok('/api/channels/'+cid+'/test',{})  # Both proxy auth and the original bot token are required.
+    single=listed(proxied[0])
+    single['config']['proxy_password']=credentials['proxy_password']
+    ok('/api/channels/'+proxied[0],single,method='PUT')
+    ok('/api/channels/'+proxied[0]+'/test',{})
+
     telegram=[channel('Telegram '+str(i),'telegram',{'bot_token':str(i)+':'+uuid.uuid4().hex,'chat_id':str(i+100),'message_thread_id':str(i+10)}) for i in range(2)]
     before=[listed(cid)['config'] for cid in telegram]
     ok('/api/channels/bulk',{'ids':telegram,'changes':{'config':{'message_thread_id':'42'}}},method='PATCH')
