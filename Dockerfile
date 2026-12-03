@@ -14,7 +14,7 @@ COPY scripts/collect_licenses.py /collect_licenses.py
 COPY --from=web-builder /web/node_modules /node_modules
 RUN python /collect_licenses.py npm /node_modules /licenses
 
-FROM rust:1.99.1-trixie AS rust-builder
+FROM rust:1.100.0-trixie AS rust-builder
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
 COPY src src
