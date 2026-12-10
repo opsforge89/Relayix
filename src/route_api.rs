@@ -14,6 +14,8 @@ pub(crate) struct Route {
     pub(crate) icon: String,
     pub(crate) template_id: Option<Uuid>,
     pub(crate) payload_rules: Value,
+    pub(crate) source_kind: String,
+    pub(crate) recipient_rules: Value,
     pub(crate) created_at: Timestamp,
 }
 #[derive(Serialize)]
@@ -30,6 +32,10 @@ pub(crate) struct RouteInput {
     pub(crate) delivery_settings: Option<Value>,
     #[serde(default)]
     pub(crate) payload_rules: Vec<payload_rules::Rule>,
+    #[serde(default = "default_source_kind")]
+    pub(crate) source_kind: String,
+    #[serde(default)]
+    pub(crate) recipient_rules: recipient_rules::Rules,
     #[serde(default)]
     pub(crate) icon: Option<String>,
     #[serde(default)]
@@ -44,6 +50,9 @@ pub(crate) struct RouteInput {
     pub(crate) channel_ids: Vec<Uuid>,
     #[serde(default)]
     pub(crate) fallback_channel_ids: Vec<Uuid>,
+}
+pub(crate) fn default_source_kind() -> String {
+    "generic".to_owned()
 }
 pub(crate) fn slug_valid(s: &str) -> bool {
     !s.is_empty()
@@ -72,6 +81,13 @@ pub(crate) fn generated_slug(name: &str, id: Uuid) -> String {
 }
 pub(crate) fn valid_route(input: &RouteInput) -> Result<()> {
     payload_rules::validate_rules(&input.payload_rules)?;
+    if !matches!(input.source_kind.as_str(), "generic" | "github") {
+        return Err(anyhow!("Unknown webhook source"));
+    }
+    recipient_rules::validate(
+        &input.recipient_rules,
+        &input.channel_ids.iter().chain(&input.fallback_channel_ids).copied().collect::<Vec<_>>(),
+    )?;
     if let Some(settings) = &input.delivery_settings {
         delivery_policy::Settings::parse(settings)?;
     }
@@ -138,7 +154,7 @@ pub(crate) async fn routes(
         .execute(&mut *tx)
         .await
         .map_err(db_error)?;
-    let rows=sqlx::query_as::<_,Route>("SELECT id,name,slug,enabled,min_priority,required_tag,icon,message_template_id AS template_id,payload_rules,rate_limit_per_minute,delivery_settings,created_at FROM routes WHERE ($1 OR owner_user_id=$2 OR relay_route_view(id,$2)) ORDER BY created_at DESC").bind(actor.role == "admin").bind(actor.id).fetch_all(&mut *tx).await.map_err(db_error)?;
+    let rows=sqlx::query_as::<_,Route>("SELECT id,name,slug,enabled,min_priority,required_tag,icon,message_template_id AS template_id,payload_rules,source_kind,recipient_rules,rate_limit_per_minute,delivery_settings,created_at FROM routes WHERE ($1 OR owner_user_id=$2 OR relay_route_view(id,$2)) ORDER BY created_at DESC").bind(actor.role == "admin").bind(actor.id).fetch_all(&mut *tx).await.map_err(db_error)?;
     let mut out = Vec::new();
     for route in rows {
         let mut ids: Vec<(Uuid,)> =
@@ -213,6 +229,12 @@ pub(crate) async fn create_route(
         .execute(&mut *tx)
         .await
         .map_err(db_error)?;
+    let github_config = if input.source_kind == "github" {
+        secrets::seal_config(id, "github", &json!({"webhook_secret":token})).map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR,"Unable to protect GitHub webhook secret"))?
+    } else { json!({}) };
+    sqlx::query("UPDATE routes SET source_kind=$2,recipient_rules=$3,github_config=$4,github_secrets_encrypted=$5 WHERE id=$1")
+        .bind(id).bind(&input.source_kind).bind(json!(input.recipient_rules)).bind(github_config).bind(secrets::enabled() && input.source_kind=="github")
+        .execute(&mut *tx).await.map_err(db_error)?;
     for cid in input.channel_ids {
         sqlx::query("INSERT INTO route_channels(route_id,channel_id) VALUES($1,$2)")
             .bind(id)
@@ -234,7 +256,7 @@ pub(crate) async fn create_route(
         .map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
     Ok(Json(
-        json!({"id":id,"token":token,"slug":slug,"route_name":input.name,"endpoint":format!("/h/{slug}")}),
+        json!({"id":id,"token":token,"slug":slug,"route_name":input.name,"endpoint":format!("/h/{slug}"),"github_endpoint":format!("/github/{slug}"),"source_kind":input.source_kind}),
     ))
 }
 pub(crate) async fn update_route(
@@ -287,8 +309,15 @@ pub(crate) async fn update_route_in(
             "Existing webhook endpoints cannot be changed",
         ));
     }
-    sqlx::query("UPDATE routes SET name=$2,enabled=$3,min_priority=$4,required_tag=$5,icon=COALESCE($6,icon),message_template_id=$7,payload_rules=$8,rate_limit_per_minute=COALESCE($9,rate_limit_per_minute) WHERE id=$1")
- .bind(id).bind(input.name.trim()).bind(input.enabled.unwrap_or(true)).bind(input.min_priority.unwrap_or(1).clamp(1,5)).bind(input.required_tag.map(|t|t.trim().to_owned()).filter(|t|!t.is_empty())).bind(input.icon.as_deref()).bind(input.template_id).bind(json!(input.payload_rules)).bind(input.rate_limit_per_minute).execute(&mut **tx).await.map_err(db_error)?;
+    sqlx::query("UPDATE routes SET name=$2,enabled=$3,min_priority=$4,required_tag=$5,icon=COALESCE($6,icon),message_template_id=$7,payload_rules=$8,rate_limit_per_minute=COALESCE($9,rate_limit_per_minute),source_kind=$10,recipient_rules=$11 WHERE id=$1")
+ .bind(id).bind(input.name.trim()).bind(input.enabled.unwrap_or(true)).bind(input.min_priority.unwrap_or(1).clamp(1,5)).bind(input.required_tag.map(|t|t.trim().to_owned()).filter(|t|!t.is_empty())).bind(input.icon.as_deref()).bind(input.template_id).bind(json!(input.payload_rules)).bind(input.rate_limit_per_minute).bind(&input.source_kind).bind(json!(input.recipient_rules)).execute(&mut **tx).await.map_err(db_error)?;
+    if input.source_kind == "github" {
+        let configured: bool = sqlx::query_scalar("SELECT github_config ? 'webhook_secret' FROM routes WHERE id=$1")
+            .bind(id).fetch_one(&mut **tx).await.map_err(db_error)?;
+        if !configured {
+            return Err(err(StatusCode::BAD_REQUEST,"Rotate the route key before enabling GitHub webhooks"));
+        }
+    }
     sqlx::query("DELETE FROM route_channels WHERE route_id=$1")
         .bind(id)
         .execute(&mut **tx)
@@ -357,19 +386,23 @@ pub(crate) async fn rotate_route(
     access::route_recipients(&s.db, &actor, id).await?;
     let mut tx = s.db.begin().await.map_err(db_error)?;
     let token = key();
-    let result: Option<(String, String)> =
-        sqlx::query_as("UPDATE routes SET token_hash=$2 WHERE id=$1 RETURNING slug,name")
+    let github_config = secrets::seal_config(id, "github", &json!({"webhook_secret":token}))
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR,"Unable to protect GitHub webhook secret"))?;
+    let result: Option<(String, String, String)> =
+        sqlx::query_as("UPDATE routes SET token_hash=$2,github_config=$3,github_secrets_encrypted=$4 WHERE id=$1 RETURNING slug,name,source_kind")
             .bind(id)
             .bind(hash(&token))
+            .bind(github_config)
+            .bind(secrets::enabled())
             .fetch_optional(&mut *tx)
             .await
             .map_err(db_error)?;
-    let (slug, name) = result.ok_or_else(|| err(StatusCode::NOT_FOUND, "Route not found"))?;
+    let (slug, name, source_kind) = result.ok_or_else(|| err(StatusCode::NOT_FOUND, "Route not found"))?;
     audit::record(&mut tx, &actor, "route.rotate_key", "route", id, None)
         .await
         .map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
     Ok(Json(
-        json!({"token":token,"route_name":name,"endpoint":format!("/h/{slug}")}),
+        json!({"token":token,"route_name":name,"endpoint":format!("/h/{slug}"),"github_endpoint":format!("/github/{slug}"),"source_kind":source_kind}),
     ))
 }

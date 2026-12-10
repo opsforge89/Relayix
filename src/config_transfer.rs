@@ -54,6 +54,10 @@ struct PortableRoute {
     required_tag: Option<String>,
     icon: String,
     payload_rules: Vec<payload_rules::Rule>,
+    #[serde(default = "route_api::default_source_kind")]
+    source_kind: String,
+    #[serde(default)]
+    recipient_rules: recipient_rules::Rules,
     channel_keys: Vec<Uuid>,
     fallback_channel_keys: Vec<Uuid>,
 }
@@ -150,6 +154,8 @@ fn validate(bundle: &Bundle) -> Result<()> {
             icon: Some(route.icon.clone()),
             template_id: None,
             payload_rules: route.payload_rules.clone(),
+            source_kind: route.source_kind.clone(),
+            recipient_rules: route.recipient_rules.clone(),
             channel_ids: route.channel_keys.clone(),
             fallback_channel_ids: route.fallback_channel_keys.clone(),
         })
@@ -174,7 +180,7 @@ pub async fn export(State(s): State<AppState>, h: HeaderMap) -> ApiResult<Bundle
         .fetch_all(&mut *tx)
         .await
         .map_err(db_error)?;
-    let routes: Vec<Route> = sqlx::query_as("SELECT id,name,slug,enabled,min_priority,required_tag,icon,message_template_id AS template_id,payload_rules,rate_limit_per_minute,delivery_settings,created_at FROM routes ORDER BY id LIMIT 501").fetch_all(&mut *tx).await.map_err(db_error)?;
+    let routes: Vec<Route> = sqlx::query_as("SELECT id,name,slug,enabled,min_priority,required_tag,icon,message_template_id AS template_id,payload_rules,source_kind,recipient_rules,rate_limit_per_minute,delivery_settings,created_at FROM routes ORDER BY id LIMIT 501").fetch_all(&mut *tx).await.map_err(db_error)?;
     let mut bundle = Bundle {
         schema_version: 1,
         channels: Vec::new(),
@@ -229,6 +235,10 @@ pub async fn export(State(s): State<AppState>, h: HeaderMap) -> ApiResult<Bundle
                     "Invalid stored payload rules",
                 )
             })?,
+            source_kind: route.source_kind,
+            recipient_rules: serde_json::from_value(route.recipient_rules).map_err(|_| {
+                err(StatusCode::INTERNAL_SERVER_ERROR, "Invalid stored recipient rules")
+            })?,
             channel_keys: primary,
             fallback_channel_keys: fallback,
         });
@@ -273,8 +283,8 @@ pub async fn import(
         let id = Uuid::new_v4();
         let slug = route_api::generated_slug(&route.name, id);
         // No original endpoint/token is imported or exported, and no active route is changed.
-        sqlx::query("INSERT INTO routes(id,name,slug,token_hash,enabled,min_priority,required_tag,icon,payload_rules,rate_limit_per_minute) VALUES($1,$2,$3,$4,false,$5,$6,$7,$8,$9)")
-            .bind(id).bind(route.name.trim()).bind(slug).bind(hash(&key())).bind(route.min_priority).bind(&route.required_tag).bind(&route.icon).bind(json!(route.payload_rules)).bind(route.rate_limit_per_minute).execute(&mut *tx).await.map_err(db_error)?;
+        sqlx::query("INSERT INTO routes(id,name,slug,token_hash,enabled,min_priority,required_tag,icon,payload_rules,rate_limit_per_minute,source_kind,recipient_rules) VALUES($1,$2,$3,$4,false,$5,$6,$7,$8,$9,$10,$11)")
+            .bind(id).bind(route.name.trim()).bind(slug).bind(hash(&key())).bind(route.min_priority).bind(&route.required_tag).bind(&route.icon).bind(json!(route.payload_rules)).bind(route.rate_limit_per_minute).bind(&route.source_kind).bind(json!(route.recipient_rules.iter().map(|(key,rule)|(ids[key],rule.clone())).collect::<recipient_rules::Rules>())).execute(&mut *tx).await.map_err(db_error)?;
         audit::record(&mut tx, &actor, "config.route_import", "route", id, None)
             .await
             .map_err(db_error)?;

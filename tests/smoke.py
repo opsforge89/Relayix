@@ -325,6 +325,8 @@ def main():
     print('PASS: all seven dashboard periods against historical database rows, matching history windows, period validation and account persistence', flush=True)
     from routing import verify
     verify(api, Client())
+    from github_rules import verify as verify_github_rules
+    verify_github_rules(api, Client())
     from operations import verify as verify_operations
     verify_operations(api, Client())
     from tables import verify as verify_tables

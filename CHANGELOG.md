@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.0 Beta — 2026-12-10
+
+- Add optional, independent conditions for each primary and fallback route channel. Event type, action and repository can be combined; leaving any field empty does not restrict delivery.
+- Explain matched and skipped destinations in the existing route preview before sending, including fallback eligibility.
+- Accept signed GitHub repository webhooks through a dedicated route URL, normalize event details for routing, and deduplicate redeliveries. The route key doubles as the GitHub webhook secret and remains protected by the existing credential encryption and key rotation flow.
+- Add a route editor for source selection and recipient conditions, plus GitHub setup guidance and signed-webhook routing regression coverage.
+
 ## 0.18.1 Beta — 2026-12-10
 
 - Keep dashboard channel and route shortcut panels at their own heights and limit each list to four rows, including when many resources are pinned.

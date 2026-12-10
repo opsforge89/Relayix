@@ -65,7 +65,7 @@ pub async fn rate_limit(
     next: Next,
 ) -> Response {
     let path = request.uri().path();
-    if path == "/api/auth/login" || path.starts_with("/h/") {
+    if path == "/api/auth/login" || path.starts_with("/h/") || path.starts_with("/github/") {
         static LIMITS: OnceLock<Mutex<Limiter>> = OnceLock::new();
         let Some(client) = request.extensions().get::<client_ip::ClientIp>() else {
             return err(
