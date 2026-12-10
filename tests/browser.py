@@ -595,7 +595,7 @@ with sync_playwright() as p:
     expect(dialog).not_to_be_visible()
     route_row = page.locator('.route-row').filter(has=page.get_by_text('Updated Beta route', exact=True))
     for kind in ['telegram', 'mattermost', 'webhook']:
-        expect(route_row.locator('.recipient-badge[data-kind="' + kind + '"]')).to_have_count(1)
+        expect(route_row.locator('.list-recipient[data-kind="' + kind + '"]')).to_have_count(1)
     expect(route_row).to_contain_text('Telegram · Topic 123456')
     expect(route_row).to_contain_text('Mattermost · Bot API · DM @ops-bot')
     expect(route_row.get_by_role('button', name='Filter tag deploy', exact=True)).to_be_visible()
