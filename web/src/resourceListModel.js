@@ -30,9 +30,11 @@ export function filterRoutes(routes,channels,settings,tag='',labels={},pins=[]) 
   return (!query||text.includes(query))&&(!tag||route.required_tag===tag)&&(!settings.channel_id||ids.includes(settings.channel_id))&&(!settings.status||(settings.status==='active'?route.enabled:!route.enabled));
  }),settings.sort,pins);
 }
-export function quickAccess(items,pins,limit=4) {
+export function quickAccess(items,pins,limit=4,search='') {
  const byId=new Map(items.map(item=>[item.id,item])),selected=pins.map(id=>byId.get(id)).filter(Boolean);
- return {pinned:selected.length>0,items:selected.length?selected:sorted(items,'recent').slice(0,limit)};
+ const pool=selected.length?selected:sorted(items,'recent'),query=search.trim().toLocaleLowerCase();
+ const matches=pool.filter(item=>!query||[item.name,item.slug].filter(Boolean).join(' ').toLocaleLowerCase().includes(query));
+ return {pinned:selected.length>0,items:matches.slice(0,limit),total:pool.length,matched:matches.length};
 }
 export function channelRouteCounts(routes) {
  const counts=new Map();

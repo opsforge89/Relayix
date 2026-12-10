@@ -1,7 +1,7 @@
 import React from 'react';
-import {AlertTriangle,CheckCircle2,Plug,GitBranch,Plus,Search} from 'lucide-react';
-import {ChannelCard,RouteRow} from './resourceDetails.jsx';
-import {needsAttention,quickAccess} from './resourceListModel.js';
+import {AlertTriangle,CheckCircle2} from 'lucide-react';
+import {needsAttention} from './resourceListModel.js';
+export {DashboardResources} from './dashboardShortcuts.jsx';
 
 export function DashboardAttention({channels,failures,failed,onChannel,onDelivery,onFailures}) {
  const unhealthy=channels.filter(needsAttention),recipients=(failures?.items||[]).flatMap(event=>(event.recipients||[]).filter(recipient=>recipient.status==='failed').map(recipient=>({...recipient,event_id:event.id})));
@@ -11,8 +11,3 @@ export function DashboardAttention({channels,failures,failed,onChannel,onDeliver
  </section>;
 }
 
-export function DashboardResources({channels,routes,pinnedChannels,pinnedRoutes,search,onSearch,onNavigate,onAddChannel,onAddRoute,channelProps,routeProps}) {
- const channelAccess=quickAccess(channels,pinnedChannels),routeAccess=quickAccess(routes,pinnedRoutes),query=search.trim().toLocaleLowerCase();
- const filteredChannels=channelAccess.items.filter(item=>item.name.toLocaleLowerCase().includes(query)),filteredRoutes=routeAccess.items.filter(item=>[item.name,item.slug].join(' ').toLocaleLowerCase().includes(query));
- return <><div className="dashboard-resource-tools"><h2>Quick access</h2><label className="resource-search"><Search size={16}/><input aria-label="Search dashboard shortcuts" type="search" placeholder="Search shortcuts…" value={search} onChange={e=>onSearch(e.target.value)}/></label></div><div className="dashboard-configuration"><section className="panel compact-panel"><div className="panel-heading"><h2><Plug size={18}/> {channelAccess.pinned?'Pinned channels':'Recent channels'} <span className="count">{channels.length}</span></h2><div className="actions"><button className="view-all" onClick={()=>onNavigate('Channels')}>View all</button><button className="icon-button" aria-label="Add channel" onClick={onAddChannel}><Plus size={17}/></button></div></div><div className="compact-list">{filteredChannels.map(channel=><ChannelCard key={channel.id} channel={channel} compact {...channelProps}/>)}</div>{!filteredChannels.length&&<p className="empty">{query?'No matching shortcuts.':'No channels yet.'}</p>}{!channelAccess.pinned&&channels.length>0&&<p className="helptext">Pin channels from Channels for quick access here.</p>}</section><section className="panel compact-panel"><div className="panel-heading"><h2><GitBranch size={18}/> {routeAccess.pinned?'Pinned routes':'Recent routes'} <span className="count">{routes.length}</span></h2><div className="actions"><button className="view-all" onClick={()=>onNavigate('Routes')}>View all</button><button className="icon-button" aria-label="Add route" onClick={onAddRoute}><Plus size={17}/></button></div></div><div className="compact-list">{filteredRoutes.map(route=><RouteRow key={route.id} route={route} compact {...routeProps}/>)}</div>{!filteredRoutes.length&&<p className="empty">{query?'No matching shortcuts.':'No routes yet.'}</p>}{!routeAccess.pinned&&routes.length>0&&<p className="helptext">Pin routes from Routes for quick access here.</p>}</section></div></>;
-}

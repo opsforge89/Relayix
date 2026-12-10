@@ -48,3 +48,15 @@ test('timed manual pauses expire and disabled or recovered channels do not trigg
  assert.equal(needsAttention({...channels[2],enabled:false}),false);
  assert.equal(needsAttention({...channels[2],health:{state:'healthy',consecutive_failures:0}}),false);
 });
+test('dashboard stays bounded and searches beyond the displayed pin or recent window',()=>{
+ const items=Array.from({length:7},(_,index)=>({id:String(index),name:`Shortcut ${index}`,slug:`route-${index}`,created_at:`2026-12-0${index+1}`}));
+ const pins=items.map(item=>item.id);
+ const access=quickAccess(items,pins);
+ assert.equal(access.items.length,4);
+ assert.equal(access.total,7);
+ assert.equal(access.matched,7);
+ assert.deepEqual(quickAccess(items,pins,4,'route-6').items.map(item=>item.id),['6']);
+ assert.deepEqual(quickAccess(items,[],4,'Shortcut 0').items.map(item=>item.id),['0']);
+ assert.equal(quickAccess(items,pins,4,'no matching shortcut').matched,0);
+ assert.deepEqual(pins,['0','1','2','3','4','5','6']);
+});

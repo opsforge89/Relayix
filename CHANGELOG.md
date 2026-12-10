@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18.1 Beta — 2026-12-10
+
+- Keep dashboard channel and route shortcut panels at their own heights and limit each list to four rows, including when many resources are pinned.
+- Show a separate, readable provider icon for each route destination channel on desktop and mobile, including repeated services and fallback channels. Open full destination details from the compact recipient summary.
+- Keep dashboard shortcut search across all visible pinned resources, or all visible resources when nothing is pinned, before applying the four-row limit. Move resource totals into the All buttons and remove repeated destination names from shortcut rows.
+
 ## 0.18.0 Beta — 2026-12-10
 
 - Upgrade lettre to 0.11.26 and email-encoding to 0.4.4 to resolve newly reported SMTP/MIME and file-transport advisories before publishing.
