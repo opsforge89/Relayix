@@ -24,10 +24,13 @@ pub(crate) fn validate(rules: &Rules, recipients: &[Uuid]) -> Result<()> {
             return Err(anyhow!("Recipient rule refers to an unselected channel"));
         }
         for value in [&rule.event_type, &rule.action, &rule.repository] {
-            if value.as_ref().is_some_and(|text| {
-                text.len() > 128 || text.chars().any(char::is_control)
-            }) {
-                return Err(anyhow!("Recipient conditions must be at most 128 printable characters"));
+            if value
+                .as_ref()
+                .is_some_and(|text| text.len() > 128 || text.chars().any(char::is_control))
+            {
+                return Err(anyhow!(
+                    "Recipient conditions must be at most 128 printable characters"
+                ));
             }
         }
     }
@@ -62,7 +65,11 @@ mod tests {
             ..Rule::default()
         };
         assert!(evaluate(Some(&rule), &json!({"action":"published"})).is_none());
-        assert!(evaluate(Some(&rule), &json!({"event_type":"release","action":"opened"})).is_some());
+        assert!(evaluate(
+            Some(&rule),
+            &json!({"event_type":"release","action":"opened"})
+        )
+        .is_some());
         assert!(evaluate(None, &json!({})).is_none());
     }
 }

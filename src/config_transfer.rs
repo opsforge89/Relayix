@@ -237,7 +237,10 @@ pub async fn export(State(s): State<AppState>, h: HeaderMap) -> ApiResult<Bundle
             })?,
             source_kind: route.source_kind,
             recipient_rules: serde_json::from_value(route.recipient_rules).map_err(|_| {
-                err(StatusCode::INTERNAL_SERVER_ERROR, "Invalid stored recipient rules")
+                err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Invalid stored recipient rules",
+                )
             })?,
             channel_keys: primary,
             fallback_channel_keys: fallback,

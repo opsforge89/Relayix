@@ -1,5 +1,7 @@
 //! Shared webhook routing and diagnostics, including authenticated UI tests.
-use crate::{auth, db_error, err, hash, message, recipient_rules, ApiResult, AppState, Channel, Timestamp};
+use crate::{
+    auth, db_error, err, hash, message, recipient_rules, ApiResult, AppState, Channel, Timestamp,
+};
 use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
@@ -7,9 +9,9 @@ use axum::{
 };
 use serde::Serialize;
 use serde_json::{json, Value};
+use sha2::Digest;
 use sqlx::FromRow;
 use subtle::ConstantTimeEq;
-use sha2::Digest;
 use uuid::Uuid;
 
 #[derive(FromRow)]
@@ -113,7 +115,13 @@ struct Report {
     recipients: Vec<Recipient>,
 }
 
-fn report(endpoint: &Endpoint, event: &Event, payload: &Value, rules: &recipient_rules::Rules, destinations: Vec<Destination>) -> Report {
+fn report(
+    endpoint: &Endpoint,
+    event: &Event,
+    payload: &Value,
+    rules: &recipient_rules::Rules,
+    destinations: Vec<Destination>,
+) -> Report {
     let route_tag = endpoint
         .required_tag
         .as_deref()
@@ -123,8 +131,17 @@ fn report(endpoint: &Endpoint, event: &Event, payload: &Value, rules: &recipient
     // The legacy required_tag column is a UI label, never a delivery condition.
     let matched = endpoint.enabled && priority_match;
     let total = destinations.len();
-    let enabled = destinations.iter().filter(|destination| destination.enabled).count();
-    let active = destinations.iter().filter(|destination| destination.enabled && recipient_rules::evaluate(rules.get(&destination.id),payload).is_none()).count();
+    let enabled = destinations
+        .iter()
+        .filter(|destination| destination.enabled)
+        .count();
+    let active = destinations
+        .iter()
+        .filter(|destination| {
+            destination.enabled
+                && recipient_rules::evaluate(rules.get(&destination.id), payload).is_none()
+        })
+        .count();
     let reason = if !endpoint.enabled {
         "route_disabled"
     } else if !priority_match {
@@ -269,8 +286,13 @@ async fn enqueue(
             Json(json!({"error":"Invalid payload","fields":fields})),
         ));
     }
-    let recipient_rules: recipient_rules::Rules = serde_json::from_value(endpoint.recipient_rules.clone())
-        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR,"Invalid recipient rule configuration"))?;
+    let recipient_rules: recipient_rules::Rules =
+        serde_json::from_value(endpoint.recipient_rules.clone()).map_err(|_| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Invalid recipient rule configuration",
+            )
+        })?;
     let mut effective = payload.clone();
     let mut snapshot: Option<Value> = None;
     let mut template_result: Option<Value> = None;
@@ -312,17 +334,34 @@ async fn enqueue(
         routing["template"] = result.clone();
     }
     if !files.is_empty() && routing["matched"] == true {
-        let eligible: std::collections::HashSet<Uuid> = routing["recipients"].as_array().into_iter().flatten()
-            .filter(|recipient| recipient["queued"]==true).filter_map(|recipient|recipient["id"].as_str().and_then(|id|Uuid::parse_str(id).ok()))
-            .chain(routing["fallback_recipients"].as_array().into_iter().flatten()
-                .filter(|recipient|recipient["eligible"]==true).filter_map(|recipient|recipient["id"].as_str().and_then(|id|Uuid::parse_str(id).ok())))
+        let eligible: std::collections::HashSet<Uuid> = routing["recipients"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|recipient| recipient["queued"] == true)
+            .filter_map(|recipient| {
+                recipient["id"]
+                    .as_str()
+                    .and_then(|id| Uuid::parse_str(id).ok())
+            })
+            .chain(
+                routing["fallback_recipients"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|recipient| recipient["eligible"] == true)
+                    .filter_map(|recipient| {
+                        recipient["id"]
+                            .as_str()
+                            .and_then(|id| Uuid::parse_str(id).ok())
+                    }),
+            )
             .collect();
         let targets:Vec<(Uuid,String,Value)>=sqlx::query_as("SELECT c.id,c.kind,c.config FROM channels c WHERE c.enabled AND (EXISTS(SELECT 1 FROM route_channels r WHERE r.route_id=$1 AND r.channel_id=c.id) OR EXISTS(SELECT 1 FROM route_fallback_channels f WHERE f.route_id=$1 AND f.channel_id=c.id))")
             .bind(endpoint.id).fetch_all(&mut *tx).await.map_err(db_error)?;
-        if targets
-            .iter()
-            .any(|(id,kind,cfg)|eligible.contains(id)&&!crate::attachments::supported(kind,cfg))
-        {
+        if targets.iter().any(|(id, kind, cfg)| {
+            eligible.contains(id) && !crate::attachments::supported(kind, cfg)
+        }) {
             return Err(err(StatusCode::BAD_REQUEST,"Files require Telegram or Mattermost bot/API mode for every enabled recipient and fallback"));
         }
     }
@@ -486,7 +525,9 @@ async fn enqueue(
             .map_err(db_error)?;
         queued += 1;
     }
-    for (id, _, _) in fallback.into_iter().filter(|(id,_,enabled)| *enabled && recipient_rules::evaluate(recipient_rules.get(id),&payload).is_none()) {
+    for (id, _, _) in fallback.into_iter().filter(|(id, _, enabled)| {
+        *enabled && recipient_rules::evaluate(recipient_rules.get(id), &payload).is_none()
+    }) {
         sqlx::query("INSERT INTO event_fallback_channels(event_id,channel_id) VALUES($1,$2)")
             .bind(event_id)
             .bind(id)
@@ -565,9 +606,13 @@ pub async fn ingest_github(
     body: axum::body::Bytes,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
-    let mut response = ingest_github_inner(s, slug, headers, body).await.into_response();
+    let mut response = ingest_github_inner(s, slug, headers, body)
+        .await
+        .into_response();
     if response.status() == StatusCode::TOO_MANY_REQUESTS {
-        response.headers_mut().insert("retry-after", axum::http::HeaderValue::from_static("60"));
+        response
+            .headers_mut()
+            .insert("retry-after", axum::http::HeaderValue::from_static("60"));
     }
     response
 }
@@ -582,47 +627,146 @@ async fn ingest_github_inner(
         .bind(&slug).fetch_optional(&s.db).await.map_err(db_error)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND,"Unknown route"))?;
     if endpoint.source_kind != "github" {
-        return Err(err(StatusCode::NOT_FOUND,"Unknown GitHub route"));
+        return Err(err(StatusCode::NOT_FOUND, "Unknown GitHub route"));
     }
-    let config = crate::secrets::open_config(endpoint.id,"github",&endpoint.github_config,endpoint.github_secrets_encrypted)
-        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR,"Unable to read GitHub webhook secret"))?;
-    let secret = config.get("webhook_secret").and_then(Value::as_str)
-        .ok_or_else(|| err(StatusCode::INTERNAL_SERVER_ERROR,"GitHub webhook secret is not configured"))?;
-    let signature = headers.get("x-hub-signature-256").and_then(|value|value.to_str().ok()).unwrap_or("");
-    let expected = github_signature(secret,&body);
-    if signature.len()!=expected.len() || !bool::from(signature.as_bytes().ct_eq(expected.as_bytes())) {
-        return Err(err(StatusCode::UNAUTHORIZED,"Invalid GitHub webhook signature"));
+    let config = crate::secrets::open_config(
+        endpoint.id,
+        "github",
+        &endpoint.github_config,
+        endpoint.github_secrets_encrypted,
+    )
+    .map_err(|_| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Unable to read GitHub webhook secret",
+        )
+    })?;
+    let secret = config
+        .get("webhook_secret")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "GitHub webhook secret is not configured",
+            )
+        })?;
+    let signature = headers
+        .get("x-hub-signature-256")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+    let expected = github_signature(secret, &body);
+    if signature.len() != expected.len()
+        || !bool::from(signature.as_bytes().ct_eq(expected.as_bytes()))
+    {
+        return Err(err(
+            StatusCode::UNAUTHORIZED,
+            "Invalid GitHub webhook signature",
+        ));
     }
-    let event_type = headers.get("x-github-event").and_then(|value|value.to_str().ok())
-        .filter(|value|!value.is_empty()&&value.len()<=128&&value.bytes().all(|byte|byte.is_ascii_lowercase()||byte==b'_'))
-        .ok_or_else(||err(StatusCode::BAD_REQUEST,"Invalid GitHub event type"))?;
-    let delivery = headers.get("x-github-delivery").and_then(|value|value.to_str().ok())
-        .filter(|value|!value.is_empty()&&value.len()<=128&&value.bytes().all(|byte|byte.is_ascii_alphanumeric()||byte==b'-'))
-        .ok_or_else(||err(StatusCode::BAD_REQUEST,"Invalid GitHub delivery ID"))?;
-    if event_type=="ping" {
+    let event_type = headers
+        .get("x-github-event")
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| {
+            !value.is_empty()
+                && value.len() <= 128
+                && value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
+        })
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "Invalid GitHub event type"))?;
+    let delivery = headers
+        .get("x-github-delivery")
+        .and_then(|value| value.to_str().ok())
+        .filter(|value| {
+            !value.is_empty()
+                && value.len() <= 128
+                && value
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        })
+        .ok_or_else(|| err(StatusCode::BAD_REQUEST, "Invalid GitHub delivery ID"))?;
+    if event_type == "ping" {
         return Ok(Json(json!({"ok":true,"event_type":"ping"})));
     }
-    let original: Value = serde_json::from_slice(&body).map_err(|_|err(StatusCode::BAD_REQUEST,"Invalid GitHub JSON payload"))?;
+    let original: Value = serde_json::from_slice(&body)
+        .map_err(|_| err(StatusCode::BAD_REQUEST, "Invalid GitHub JSON payload"))?;
     if !original.is_object() {
-        return Err(err(StatusCode::BAD_REQUEST,"GitHub payload must be a JSON object"));
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "GitHub payload must be a JSON object",
+        ));
     }
     let action = original.get("action").and_then(Value::as_str).unwrap_or("");
-    let repository = original.pointer("/repository/full_name").and_then(Value::as_str).unwrap_or("");
+    let repository = original
+        .pointer("/repository/full_name")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     let subject = match event_type {
-        "pull_request" => original.pointer("/pull_request/title").and_then(Value::as_str),
-        "release" => original.pointer("/release/name").and_then(Value::as_str)
-            .or_else(||original.pointer("/release/tag_name").and_then(Value::as_str)),
-        "push" => original.pointer("/head_commit/message").and_then(Value::as_str),
+        "pull_request" => original
+            .pointer("/pull_request/title")
+            .and_then(Value::as_str),
+        "release" => original
+            .pointer("/release/name")
+            .and_then(Value::as_str)
+            .or_else(|| {
+                original
+                    .pointer("/release/tag_name")
+                    .and_then(Value::as_str)
+            }),
+        "push" => original
+            .pointer("/head_commit/message")
+            .and_then(Value::as_str),
         _ => None,
-    }.unwrap_or("");
-    let title = format!("GitHub {event_type}{}{}",if repository.is_empty(){String::new()}else{format!(" · {repository}")},if action.is_empty(){String::new()}else{format!(" · {action}")});
-    let url = original.pointer("/pull_request/html_url").or_else(||original.pointer("/release/html_url"))
-        .or_else(||original.pointer("/repository/html_url")).and_then(Value::as_str).unwrap_or("");
-    let message = format!("{}{}",if subject.is_empty(){title.as_str()}else{subject},if url.is_empty(){String::new()}else{format!("\n{url}")});
+    }
+    .unwrap_or("");
+    let title = format!(
+        "GitHub {event_type}{}{}",
+        if repository.is_empty() {
+            String::new()
+        } else {
+            format!(" · {repository}")
+        },
+        if action.is_empty() {
+            String::new()
+        } else {
+            format!(" · {action}")
+        }
+    );
+    let url = original
+        .pointer("/pull_request/html_url")
+        .or_else(|| original.pointer("/release/html_url"))
+        .or_else(|| original.pointer("/repository/html_url"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let message = format!(
+        "{}{}",
+        if subject.is_empty() {
+            title.as_str()
+        } else {
+            subject
+        },
+        if url.is_empty() {
+            String::new()
+        } else {
+            format!("\n{url}")
+        }
+    );
     let normalized = json!({"title":title,"message":message,"priority":3,"event_type":event_type,"action":action,"repository":repository,"github":original});
     let schedule = crate::delivery_policy::Schedule::parse(&headers)
-        .map_err(|e|err(StatusCode::BAD_REQUEST,e))?;
-    enqueue(&s,endpoint,normalized,false,None,Some(hash(delivery)),Submission{schedule,files:vec![]}).await
+        .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
+    enqueue(
+        &s,
+        endpoint,
+        normalized,
+        false,
+        None,
+        Some(hash(delivery)),
+        Submission {
+            schedule,
+            files: vec![],
+        },
+    )
+    .await
 }
 
 async fn ingest_inner(
@@ -851,12 +995,55 @@ mod tests {
             let event = parse_event(&payload).unwrap();
             assert_eq!(event.priority, 3);
             assert!(event.tags.is_empty());
-            assert!(report(&endpoint(None, 1), &event, &payload, &Default::default(), vec![]).matched);
-            assert!(report(&endpoint(Some("  "), 1), &event, &payload, &Default::default(), vec![]).matched);
-            assert!(report(&endpoint(Some("Deploy"), 1), &event, &payload, &Default::default(), vec![]).matched);
-            assert!(!report(&endpoint(Some("Deploy"), 1), &event, &payload, &Default::default(), vec![]).tag_filter_applied);
+            assert!(
+                report(
+                    &endpoint(None, 1),
+                    &event,
+                    &payload,
+                    &Default::default(),
+                    vec![]
+                )
+                .matched
+            );
+            assert!(
+                report(
+                    &endpoint(Some("  "), 1),
+                    &event,
+                    &payload,
+                    &Default::default(),
+                    vec![]
+                )
+                .matched
+            );
+            assert!(
+                report(
+                    &endpoint(Some("Deploy"), 1),
+                    &event,
+                    &payload,
+                    &Default::default(),
+                    vec![]
+                )
+                .matched
+            );
+            assert!(
+                !report(
+                    &endpoint(Some("Deploy"), 1),
+                    &event,
+                    &payload,
+                    &Default::default(),
+                    vec![]
+                )
+                .tag_filter_applied
+            );
             assert_eq!(
-                report(&endpoint(None, 4), &event, &payload, &Default::default(), vec![]).reason,
+                report(
+                    &endpoint(None, 4),
+                    &event,
+                    &payload,
+                    &Default::default(),
+                    vec![]
+                )
+                .reason,
                 "priority_below_minimum"
             );
         }

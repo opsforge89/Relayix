@@ -232,12 +232,24 @@ async fn rewrite(
         }
         for (id, cfg, encrypted) in rows {
             cursor = Some(id);
-            let plain = if encrypted { transform(source, id, "github", &cfg, true)? } else { cfg.clone() };
-            let legacy = cfg.get("webhook_secret").and_then(Value::as_str).is_some_and(|value| !current(value, target));
+            let plain = if encrypted {
+                transform(source, id, "github", &cfg, true)?
+            } else {
+                cfg.clone()
+            };
+            let legacy = cfg
+                .get("webhook_secret")
+                .and_then(Value::as_str)
+                .is_some_and(|value| !current(value, target));
             if !encrypted || source != target || legacy {
                 let sealed = transform(target, id, "github", &plain, false)?;
-                sqlx::query("UPDATE routes SET github_config=$2,github_secrets_encrypted=true WHERE id=$1")
-                    .bind(id).bind(sealed).execute(&mut **tx).await?;
+                sqlx::query(
+                    "UPDATE routes SET github_config=$2,github_secrets_encrypted=true WHERE id=$1",
+                )
+                .bind(id)
+                .bind(sealed)
+                .execute(&mut **tx)
+                .await?;
                 count += 1;
             }
         }
