@@ -162,7 +162,7 @@ pub async fn routes(
     let mut tx = s.db.begin().await.map_err(db_error)?;
     for id in &input.ids {
         access::route(&mut *tx, &actor, *id, true).await?;
-        let route: Route = sqlx::query_as("SELECT id,name,slug,enabled,min_priority,required_tag,icon,message_template_id AS template_id,payload_rules,rate_limit_per_minute,delivery_settings,created_at FROM routes WHERE id=$1 FOR UPDATE")
+        let route: Route = sqlx::query_as("SELECT id,name,slug,enabled,min_priority,required_tag,icon,message_template_id AS template_id,payload_rules,source_kind,recipient_rules,rate_limit_per_minute,delivery_settings,created_at FROM routes WHERE id=$1 FOR UPDATE")
             .bind(id).fetch_one(&mut *tx).await.map_err(db_error)?;
         let primary: Vec<Uuid> = sqlx::query_scalar(
             "SELECT channel_id FROM route_channels WHERE route_id=$1 ORDER BY channel_id",

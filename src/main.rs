@@ -35,6 +35,7 @@ mod payload_rules;
 mod preferences;
 mod providers;
 mod proxy;
+mod recipient_rules;
 mod routing;
 mod runtime;
 mod secrets;
@@ -377,6 +378,10 @@ async fn main() -> Result<()> {
     let app = Router::new()
         .route("/healthz", get(health))
         .route("/h/{slug}", post(routing::ingest))
+        .route(
+            "/github/{slug}",
+            post(routing::ingest_github).layer(DefaultBodyLimit::max(5 * 1024 * 1024)),
+        )
         .route(
             "/h/{slug}/files",
             post(routing::ingest_files).layer(DefaultBodyLimit::max(attachments::MAX_REQUEST)),

@@ -225,6 +225,37 @@ async fn rewrite(
     }
     cursor = None;
     loop {
+        let rows: Vec<(Uuid, Value, bool)> = sqlx::query_as("SELECT id,github_config,github_secrets_encrypted FROM routes WHERE github_config ? 'webhook_secret' AND ($1::uuid IS NULL OR id>$1) ORDER BY id FOR UPDATE LIMIT 500")
+            .bind(cursor).fetch_all(&mut **tx).await?;
+        if rows.is_empty() {
+            break;
+        }
+        for (id, cfg, encrypted) in rows {
+            cursor = Some(id);
+            let plain = if encrypted {
+                transform(source, id, "github", &cfg, true)?
+            } else {
+                cfg.clone()
+            };
+            let legacy = cfg
+                .get("webhook_secret")
+                .and_then(Value::as_str)
+                .is_some_and(|value| !current(value, target));
+            if !encrypted || source != target || legacy {
+                let sealed = transform(target, id, "github", &plain, false)?;
+                sqlx::query(
+                    "UPDATE routes SET github_config=$2,github_secrets_encrypted=true WHERE id=$1",
+                )
+                .bind(id)
+                .bind(sealed)
+                .execute(&mut **tx)
+                .await?;
+                count += 1;
+            }
+        }
+    }
+    cursor = None;
+    loop {
         let rows:Vec<(Uuid,Option<String>,Option<String>,bool)>=sqlx::query_as("SELECT user_id,secret,pending_secret,secrets_encrypted FROM user_totp WHERE $1::uuid IS NULL OR user_id>$1 ORDER BY user_id FOR UPDATE LIMIT 500").bind(cursor).fetch_all(&mut **tx).await?;
         if rows.is_empty() {
             break;
@@ -272,7 +303,7 @@ async fn lock(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> Result<()> {
     sqlx::query("SELECT pg_advisory_xact_lock(914029)")
         .execute(&mut **tx)
         .await?;
-    sqlx::query("LOCK TABLE channels,user_totp,secrets_state IN EXCLUSIVE MODE")
+    sqlx::query("LOCK TABLE channels,routes,user_totp,secrets_state IN EXCLUSIVE MODE")
         .execute(&mut **tx)
         .await?;
     Ok(())
@@ -291,7 +322,7 @@ pub async fn migrate(db: &PgPool) -> Result<()> {
             .fetch_optional(&mut *tx)
             .await?;
     if !enabled() {
-        let encrypted:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM channels WHERE secrets_encrypted) OR EXISTS(SELECT 1 FROM user_totp WHERE secrets_encrypted)").fetch_one(&mut *tx).await?;
+        let encrypted:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM channels WHERE secrets_encrypted) OR EXISTS(SELECT 1 FROM routes WHERE github_secrets_encrypted) OR EXISTS(SELECT 1 FROM user_totp WHERE secrets_encrypted)").fetch_one(&mut *tx).await?;
         if check.is_some() || encrypted {
             return Err(anyhow!(
                 "SECRETS_KEY is required; encrypted credentials were preserved"
