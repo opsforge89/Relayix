@@ -104,6 +104,10 @@ with sync_playwright() as p:
         expect(page.locator('.dashboard-configuration .channel-card')).to_contain_text(channels[1]['name'])
         expect(page.locator('.dashboard-configuration .route-row')).to_contain_text(routes[0]['name'])
         page.screenshot(path='/artifacts/discovery-dashboard-desktop.png', full_page=True)
+        save_action(lambda: page.locator('.dashboard-configuration').get_by_role('button', name='Filter tag statistics', exact=True).click())
+        expect(page.get_by_role('heading', name='Routes', exact=True)).to_be_visible()
+        expect(page.get_by_label('Filter routes by tag', exact=True)).to_have_value('statistics')
+        nav('Dashboard')
         for width in [390, 320]:
             page.set_viewport_size({'width': width, 'height': 1000})
             fits()
