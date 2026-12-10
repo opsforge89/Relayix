@@ -13,6 +13,7 @@ target "common" {
   dockerfile = "Dockerfile"
   platforms = ["linux/amd64"]
   pull = true
+  no-cache-filter = ["runtime-packages"]
   labels = {
     "org.opencontainers.image.source" = "https://github.com/${REPOSITORY}"
     "org.opencontainers.image.revision" = REVISION

@@ -35,9 +35,11 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings \
     && cargo test --locked --release && touch /rust-checks-passed
 
-FROM python:3.15.2-slim-trixie AS runtime
+FROM python:3.15.2-slim-trixie AS runtime-packages
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin relayix
+
+FROM runtime-packages AS runtime
 COPY transport/requirements.txt /app/transport/requirements.txt
 RUN pip install --no-cache-dir --require-hashes -r /app/transport/requirements.txt
 COPY transport/telegram_send.py transport/faketls.py /app/transport/

@@ -28,7 +28,7 @@ A non-documentation push to `main` starts `Release Docker image`, which calls th
 
 Prepare a release PR with the Cargo version, synchronized manifests, changelog and documentation, then merge it to `main`:
 
-1. Bake builds a local production OCI archive and the verification target together, sharing the exact runtime graph. The archive includes provenance/SBOM. Neither image is pushed to GHCR before tests; build caches use GitHub Actions storage.
+1. Bake builds a local production OCI archive and the verification target together, sharing the exact runtime graph. The `runtime-packages` stage always refreshes Debian packages; other stages retain GitHub Actions caches. The archive includes provenance/SBOM. Neither image is pushed to GHCR before tests.
 2. CI pins the production digest, checks shared runtime layers/labels, and runs runtime/integration tests against the exact archive runtime. Rust/frontend checks are enforced by the verification target. Only after all checks pass is the archive uploaded as a one-day workflow artifact for the publish job.
 3. After every check succeeds, publishing creates the annotated version tag on that commit. Skopeo uploads the passed archive under `sha-<commit>` with all attestations and `--preserve-digests`; a digest mismatch stops promotion. [`docker buildx imagetools create`](https://docs.docker.com/reference/cli/docker/buildx/imagetools/create/) assigns the version and `:beta` to that digest without rebuilding.
 4. GitHub publishes the Beta release, standalone Compose/environment files, and documentation at that same tagged commit.
