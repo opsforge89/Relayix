@@ -2,6 +2,7 @@
 
 ## 0.18.0 Beta — 2026-12-10
 
+- Upgrade serde_json to 1.0.157 to resolve RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659 before publishing.
 - Replace channel cards and two-column route cards with readable, compact lists that wrap long names, show route slugs and retain permission-aware details, actions and bulk selection.
 - Add local channel search by name, service, recipient and Telegram topic, with service, ownership and delivery-state filters. Add route search by name, slug, tag and primary/fallback destinations, with channel, tag and status filters.
 - Save independent channel/route searches, filters, sorting and up to 100 pinned resources of each type to the account. Show filtered counts, reset controls and direct channel-to-route navigation; keep credentials out of discovery text.
