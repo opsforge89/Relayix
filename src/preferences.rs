@@ -61,7 +61,10 @@ impl ResourceListSettings {
         if self.search.len() > 250
             || self.kind.len() > 64
             || !matches!(self.sort.as_str(), "name" | "recent")
-            || !matches!(self.ownership.as_str(), "" | "mine" | "shared" | "administrator")
+            || !matches!(
+                self.ownership.as_str(),
+                "" | "mine" | "shared" | "administrator"
+            )
             || !(matches!(self.status.as_str(), "" | "active" | "disabled")
                 || channel && self.status == "paused")
             || (!self.channel_id.is_empty() && Uuid::parse_str(&self.channel_id).is_err())
