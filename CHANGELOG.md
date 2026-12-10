@@ -2,6 +2,7 @@
 
 ## 0.18.0 Beta — 2026-12-10
 
+- Upgrade lettre to 0.11.26 and email-encoding to 0.4.4 to resolve newly reported SMTP/MIME and file-transport advisories before publishing.
 - Upgrade serde_json to 1.0.157 to resolve RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659 before publishing.
 - Refresh Debian runtime packages for every release candidate rather than reusing a cached upgrade layer, retaining one shared runtime graph for production and verification.
 - Tie the runtime package refresh to each CI run/attempt and verify its receipt in the exported candidate so cached descendant layers cannot silently discard security updates.
