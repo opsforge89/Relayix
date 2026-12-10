@@ -46,6 +46,7 @@ with sync_playwright() as p:
         long_name = 'Long route name that remains available through its full tooltip ' + suffix
         overflow = ok(api.post('/api/routes', data={'name': long_name, 'channel_ids': channels, 'required_tag': 'release-operations'}))
         routes.append(overflow['id'])
+        ok(setup.put('/api/auth/preferences', data={**preferences, 'list_search': '', 'route_tag_filter': '', 'refresh_interval_seconds': 0, 'pinned_channels': channels[:2], 'pinned_routes': routes}))
         page.goto(BASE)
         page.get_by_label('Username', exact=True).fill('admin')
         page.get_by_label('Password', exact=True).fill(credentials['admin_password'])
@@ -63,6 +64,18 @@ with sync_playwright() as p:
                 expect(row.locator('.resource-actions')).to_be_visible()
             expect_viewport_width()
         readable_routes(dashboard)
+        assert panels.nth(0).bounding_box()['height'] < panels.nth(1).bounding_box()['height']
+        for row in dashboard.locator('.dashboard-shortcut').all():
+            assert row.bounding_box()['height'] <= 96
+        long_row = dashboard.locator('.route-row').filter(has=page.get_by_role('button', name=long_name, exact=True))
+        expect(long_row.locator('.shortcut-recipients')).to_contain_text('4 recipients')
+        expect(long_row.locator('.shortcut-provider')).to_have_count(4)
+        expect(long_row.locator('.shortcut-provider .provider-webhook')).to_have_count(4)
+        expect(long_row.locator('.recipient-badge')).to_have_count(0)
+        long_row.locator('.shortcut-recipients').click()
+        recipient_details = page.get_by_role('dialog', name='Route details', exact=True)
+        expect(recipient_details.locator('.recipient-badge')).to_have_count(4)
+        recipient_details.get_by_role('button', name='Close dialog', exact=True).click()
         expect(dashboard.locator('.endpoint')).to_have_count(0)
         expect(dashboard.get_by_role('button', name='Edit', exact=True)).to_have_count(0)
         period = page.get_by_label('Dashboard period', exact=True).input_value()
@@ -130,7 +143,9 @@ with sync_playwright() as p:
             page.set_viewport_size({'width': 390, 'height': 844})
             mobile_route = dashboard.locator('.route-row').filter(has=page.get_by_role('button', name='Deploy route ' + suffix, exact=True))
             expect(mobile_route.locator('.route-flow-arrow')).not_to_be_visible()
-            expect(mobile_route.locator('.recipient-badges')).to_be_visible()
+            expect(mobile_route.locator('.shortcut-recipients')).to_be_visible()
+            expect(mobile_route.locator('.shortcut-provider')).to_have_count(2)
+            expect(mobile_route.locator('.shortcut-provider').first).to_be_visible()
             expect_viewport_width()
             for name, title in [('Deploy drawer ' + suffix, 'Channel details'), ('Deploy route ' + suffix, 'Route details')]:
                 page.get_by_role('button', name=name, exact=True).click()
