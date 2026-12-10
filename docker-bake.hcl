@@ -3,6 +3,7 @@ variable "IMAGE" { default = "ghcr.io/opsforge89/relayix" }
 variable "REVISION" { default = "local" }
 variable "VERSION" { default = "dev" }
 variable "REPOSITORY" { default = "opsforge89/Relayix" }
+variable "RUNTIME_PACKAGE_REFRESH" { default = "local" }
 
 group "default" {
   targets = ["production", "verified"]
@@ -13,7 +14,9 @@ target "common" {
   dockerfile = "Dockerfile"
   platforms = ["linux/amd64"]
   pull = true
-  no-cache-filter = ["runtime-packages"]
+  args = {
+    RUNTIME_PACKAGE_REFRESH = RUNTIME_PACKAGE_REFRESH
+  }
   labels = {
     "org.opencontainers.image.source" = "https://github.com/${REPOSITORY}"
     "org.opencontainers.image.revision" = REVISION

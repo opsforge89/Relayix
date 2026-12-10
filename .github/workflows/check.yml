@@ -29,6 +29,7 @@ jobs:
     env:
       RELAYIX_TEST_IMAGE: relayix:ci
       RELAYIX_TEST_ARTIFACTS: /tmp/relayix-ci-artifacts
+      RUNTIME_PACKAGE_REFRESH: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v7
         with:
