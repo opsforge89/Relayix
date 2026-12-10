@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.18.0 Beta — 2026-12-10
+
+- Replace channel cards and two-column route cards with readable, compact lists that wrap long names, show route slugs and retain permission-aware details, actions and bulk selection.
+- Add local channel search by name, service, recipient and Telegram topic, with service, ownership and delivery-state filters. Add route search by name, slug, tag and primary/fallback destinations, with channel, tag and status filters.
+- Save independent channel/route searches, filters, sorting and up to 100 pinned resources of each type to the account. Show filtered counts, reset controls and direct channel-to-route navigation; keep credentials out of discovery text.
+- Focus the dashboard on four delivery metrics, actual failed deliveries in the selected period, current channel recovery issues and pinned shortcuts. Show recent resources when nothing is pinned and keep recent deliveries available below.
+- Collapse the integration catalog by default and adapt discovery controls and rows to narrow mobile screens. Add model, preference and Chromium regressions for filtering, pins, restored account settings and readable layouts.
+
 ## 0.17.1 Beta — 2026-12-02
 
 - Allow changing proxy IP/host, port, connection mode, WEB-proxy address and credentials without re-entering each channel's bot token or other hidden credentials. Apply the same behavior to ordinary edits, bulk edits, clones and draft diagnostics.
