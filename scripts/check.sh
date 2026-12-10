@@ -36,6 +36,8 @@ docker build -f tests/checks.Dockerfile -t "$RELAYIX_TEST_CHECKS_IMAGE" tests
 docker build -f tests/browser.Dockerfile -t "$RELAYIX_TEST_BROWSER_IMAGE" tests
 "${compose[@]}" up -d db mock app
 "${compose[@]}" run --rm checks
+"${compose[@]}" run --rm browser python /tests/resource_details_browser.py
+"${compose[@]}" run --rm browser python /tests/resource_discovery_browser.py
 "${compose[@]}" run --rm browser
 
 "${compose[@]}" run --rm browser python /tests/release_082_browser.py
@@ -50,8 +52,6 @@ docker build -f tests/browser.Dockerfile -t "$RELAYIX_TEST_BROWSER_IMAGE" tests
 "${compose[@]}" run --rm checks python /tests/audit_0120.py
 "${compose[@]}" run --rm checks python /tests/access_0130.py
 "${compose[@]}" run --rm browser python /tests/access_0130_browser.py
-"${compose[@]}" run --rm browser python /tests/resource_details_browser.py
-"${compose[@]}" run --rm browser python /tests/resource_discovery_browser.py
 "${compose[@]}" run --rm checks python /tests/features_0110.py
 "${compose[@]}" run --rm browser python /tests/features_0110_browser.py
 "${compose[@]}" run --rm checks python /tests/cached_plans.py
