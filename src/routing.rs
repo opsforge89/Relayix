@@ -458,7 +458,7 @@ async fn enqueue(
     let event_id = Uuid::new_v4();
     sqlx::query("INSERT INTO events(id,route_id,title,message,priority,tags,payload,routing,idempotency_hash,payload_hash,rendered_payload,template_snapshot,template_result) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)")
         .bind(event_id).bind(endpoint.id).bind(&event.title).bind(&event.message).bind(event.priority)
-        .bind(json!(event.tags)).bind(payload).bind(&routing).bind(idempotency).bind(payload_hash).bind(if snapshot.is_some(){Some(effective)}else{None}).bind(snapshot).bind(template_result).execute(&mut *tx).await.map_err(db_error)?;
+        .bind(json!(event.tags)).bind(&payload).bind(&routing).bind(idempotency).bind(payload_hash).bind(if snapshot.is_some(){Some(effective)}else{None}).bind(snapshot).bind(template_result).execute(&mut *tx).await.map_err(db_error)?;
     sqlx::query("UPDATE events SET deliver_at=$2,expires_at=$3 WHERE id=$1")
         .bind(event_id)
         .bind(scheduled_at)
