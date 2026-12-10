@@ -85,7 +85,9 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/src:ro" -w /src rust:1.99.1-trixie sh -c 'cargo install cargo-deny --version 0.20.2 --locked && cargo deny --locked check advisories bans'
       - name: Scan runtime image
-        run: docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.70.0 image --scanners vuln --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed relayix:ci
+        run: |
+          docker run --rm --entrypoint dpkg-query relayix:ci -W libc-bin libc6 libssl3t64 openssl openssl-provider-legacy
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.77.0 image --scanners vuln --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed relayix:ci
       - name: API, SMTP and Chromium integration tests
         run: scripts/check.sh --skip-app-build
       - name: Retain the verified OCI archive for promotion
