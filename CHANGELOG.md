@@ -4,6 +4,7 @@
 
 - Upgrade serde_json to 1.0.157 to resolve RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659 before publishing.
 - Refresh Debian runtime packages for every release candidate rather than reusing a cached upgrade layer, retaining one shared runtime graph for production and verification.
+- Tie the runtime package refresh to each CI run/attempt and verify its receipt in the exported candidate so cached descendant layers cannot silently discard security updates.
 - Upgrade Trivy to 0.77.0 for current package-database/SBOM merging and report installed runtime security package versions before scanning, without advisory exclusions.
 - Replace channel cards and two-column route cards with readable, compact lists that wrap long names, show route slugs and retain permission-aware details, actions and bulk selection.
 - Add local channel search by name, service, recipient and Telegram topic, with service, ownership and delivery-state filters. Add route search by name, slug, tag and primary/fallback destinations, with channel, tag and status filters.

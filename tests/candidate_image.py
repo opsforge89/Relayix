@@ -23,6 +23,12 @@ for image in [production, verified]:
     assert labels['org.opencontainers.image.revision'] == os.environ['REVISION']
     assert labels['org.opencontainers.image.version'] == os.environ['VERSION']
 
+refresh = subprocess.check_output([
+    'docker', 'run', '--rm', '--entrypoint', 'cat', 'relayix:ci',
+    '/usr/share/doc/relayix/runtime-package-refresh',
+], text=True).strip()
+assert refresh == os.environ['RUNTIME_PACKAGE_REFRESH'], 'Candidate lost the current runtime package refresh'
+
 with tempfile.TemporaryDirectory(prefix='relayix-candidate-metadata-') as folder:
     root = Path(folder)
     metadata = root / 'metadata.json'

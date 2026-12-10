@@ -36,8 +36,12 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     && cargo test --locked --release && touch /rust-checks-passed
 
 FROM python:3.15.2-slim-trixie AS runtime-packages
-RUN apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin relayix
+ARG RUNTIME_PACKAGE_REFRESH=local
+RUN test -n "$RUNTIME_PACKAGE_REFRESH" \
+    && apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --home-dir /nonexistent --shell /usr/sbin/nologin relayix \
+    && mkdir -p /usr/share/doc/relayix \
+    && printf '%s\n' "$RUNTIME_PACKAGE_REFRESH" > /usr/share/doc/relayix/runtime-package-refresh
 
 FROM runtime-packages AS runtime
 COPY transport/requirements.txt /app/transport/requirements.txt
