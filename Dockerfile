@@ -9,7 +9,7 @@ RUN npm run build
 FROM web-builder AS web-checks
 RUN npm run lint && npm test && touch /web-checks-passed
 
-FROM python:3.15.2-slim-trixie AS npm-licenses
+FROM python:3.16.0a2-slim-trixie AS npm-licenses
 COPY scripts/collect_licenses.py /collect_licenses.py
 COPY --from=web-builder /web/node_modules /node_modules
 RUN python /collect_licenses.py npm /node_modules /licenses
@@ -35,7 +35,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings \
     && cargo test --locked --release && touch /rust-checks-passed
 
-FROM python:3.15.2-slim-trixie AS runtime-packages
+FROM python:3.16.0a2-slim-trixie AS runtime-packages
 ARG RUNTIME_PACKAGE_REFRESH=local
 RUN test -n "$RUNTIME_PACKAGE_REFRESH" \
     && apt-get update && apt-get upgrade -y --no-install-recommends && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
