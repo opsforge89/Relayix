@@ -18,7 +18,11 @@ Relayix receives webhooks and delivers notifications to your messengers and serv
 - Delivery history, per-channel diagnostics, retries and fallback recipients.
 - Message templates with categorized JSON fields, computed test status, preview and version history.
 - Route payload validation, cloning, bulk retry and personal delivery failure alerts.
+- Searchable channel and route lists with saved filters, sorting and pinned dashboard shortcuts.
+- A delivery dashboard with failures, channel recovery issues and recent activity.
 - Light and dark themes, shared channels and individual user accounts.
+
+See [channel and route discovery](docs/RESOURCE_DISCOVERY.md) for saved filters, ownership, pins and dashboard behavior.
 
 ## Quick start
 
@@ -62,7 +66,7 @@ The minimum payload is `{"message":"..."}`. Add an optional `title` and/or `tags
 
 ## Update
 
-Release image: `ghcr.io/opsforge89/relayix:0.17.1`.
+Release image: `ghcr.io/opsforge89/relayix:0.18.0`.
 
 Change the app image tag in `compose.yaml`, then run:
 

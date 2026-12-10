@@ -1,9 +1,10 @@
 import {useState,useRef,useCallback,useEffect} from 'react';
+import {defaultResourceList} from './resourceListModel.js';
 
 export const monitoringPeriods=[['5m','5 minutes'],['15m','15 minutes'],['30m','30 minutes'],['1h','1 hour'],['24h','1 day'],['7d','7 days'],['30d','30 days']];
 export const periodLabel=value=>monitoringPeriods.find(([key])=>key===value)?.[1]||'30 days';
 export const defaultFilters={status:'',channel_id:'',route_id:'',event_id:'',from:'',to:'',search:'',tag:'',period:''};
-export const defaultPreferences={tables:{},theme:'light',refresh_interval_seconds:15,delivery_filters:defaultFilters,route_tag_filter:'',page_size:50,list_search:'',dashboard_period:'30d',api_token_tag_filter:'',notification_timeout_seconds:8};
+export const defaultPreferences={tables:{},theme:'light',refresh_interval_seconds:15,delivery_filters:defaultFilters,route_tag_filter:'',page_size:50,list_search:'',dashboard_period:'30d',api_token_tag_filter:'',notification_timeout_seconds:8,channel_list:defaultResourceList,route_list:defaultResourceList,pinned_channels:[],pinned_routes:[]};
 const pendingKey=owner=>`relayix-pending-preferences:${owner}`;
 const pendingRead=owner=>{try{return JSON.parse(localStorage.getItem(pendingKey(owner))||'null')}catch{return null}};
 const pendingWrite=(owner,value)=>{try{if(value)localStorage.setItem(pendingKey(owner),JSON.stringify(value));else localStorage.removeItem(pendingKey(owner))}catch{}};
@@ -13,7 +14,7 @@ const normalizeTables=tables=>Object.fromEntries(Object.entries(tables||{}).map(
  const removed=['attempts','status'].includes(settings.sort_by);
  return [id,{...settings,hidden_columns:hidden.length>=6?[]:hidden,sort_by:removed?'created_at':settings.sort_by==='channel'?'recipients':settings.sort_by,sort_dir:removed?'desc':settings.sort_dir}];
 }));
-const normalized=value=>({...defaultPreferences,...value,tables:normalizeTables(value?.tables),delivery_filters:{...defaultFilters,...value?.delivery_filters}});
+const normalized=value=>({...defaultPreferences,...value,tables:normalizeTables(value?.tables),delivery_filters:{...defaultFilters,...value?.delivery_filters},channel_list:{...defaultResourceList,...value?.channel_list},route_list:{...defaultResourceList,...value?.route_list},pinned_channels:value?.pinned_channels||[],pinned_routes:value?.pinned_routes||[]});
 
 export function usePreferences(save) {
  const [preferences,setPreferences]=useState(()=>normalized({theme:localStorage.getItem('relayix-theme')==='dark'?'dark':'light'}));

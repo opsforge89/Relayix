@@ -55,11 +55,11 @@ with sync_playwright() as p:
     def layout_snapshot():
         return {'scroll': page.evaluate('window.scrollY'),
                 'heading': page.locator('.page-header').bounding_box(),
-                'search': page.locator('.search-bar').bounding_box()}
+                'toolbar': page.locator('.theme-switch').bounding_box()}
     def expect_stable_layout(before):
         after = layout_snapshot()
         assert abs(before['scroll'] - after['scroll']) < 1, (before, after)
-        for element in ('heading', 'search'):
+        for element in ('heading', 'toolbar'):
             for axis in ('x', 'y', 'width', 'height'):
                 assert abs(before[element][axis] - after[element][axis]) < 1, (element, axis, before, after)
     refresh_layout = layout_snapshot()
@@ -342,6 +342,7 @@ with sync_playwright() as p:
     page.screenshot(path=str(OUT / 'failure-alerts.png'), full_page=True)
     page.get_by_role('button', name='Channels', exact=True).click()
     catalog = page.locator('.integration-catalog')
+    page.locator('.integration-catalog-disclosure > summary').click()
     expect(catalog.locator('button.integration')).to_have_count(13)
     expect(catalog.locator('button.integration .provider svg, button.integration .provider img')).to_have_count(13)
     catalog.get_by_role('button', name=re.compile('Telegram')).click()
