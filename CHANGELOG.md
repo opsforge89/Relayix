@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.20.0 Beta — 2026-12-11
+
+- Add native GitLab project and group webhook routes with secret-token and signed-delivery modes, event normalization, optional per-channel conditions, preview explanations and retry deduplication.
+- Show GitLab webhook setup and signing-token entry in route settings and the integration guide. Protect GitLab credentials with the existing encryption and key rotation flow.
+- Simplify personal delivery alert settings in the profile and move route selection into a searchable dialog.
+
 ## 0.19.0 Beta — 2026-12-10
 
 - Add optional, independent conditions for each primary and fallback route channel. Event type, action and repository can be combined; leaving any field empty does not restrict delivery.

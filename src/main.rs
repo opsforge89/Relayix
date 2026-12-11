@@ -383,6 +383,10 @@ async fn main() -> Result<()> {
             post(routing::ingest_github).layer(DefaultBodyLimit::max(5 * 1024 * 1024)),
         )
         .route(
+            "/gitlab/{slug}",
+            post(routing::ingest_gitlab).layer(DefaultBodyLimit::max(5 * 1024 * 1024)),
+        )
+        .route(
             "/h/{slug}/files",
             post(routing::ingest_files).layer(DefaultBodyLimit::max(attachments::MAX_REQUEST)),
         )

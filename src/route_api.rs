@@ -1,5 +1,6 @@
 //! Route management and endpoint keys.
 use crate::*;
+use base64::Engine;
 
 #[derive(Serialize, FromRow)]
 pub(crate) struct Route {
@@ -16,6 +17,8 @@ pub(crate) struct Route {
     pub(crate) payload_rules: Value,
     pub(crate) source_kind: String,
     pub(crate) recipient_rules: Value,
+    pub(crate) gitlab_signing_configured: bool,
+    pub(crate) gitlab_legacy_configured: bool,
     pub(crate) created_at: Timestamp,
 }
 #[derive(Serialize)]
@@ -36,6 +39,10 @@ pub(crate) struct RouteInput {
     pub(crate) source_kind: String,
     #[serde(default)]
     pub(crate) recipient_rules: recipient_rules::Rules,
+    #[serde(default)]
+    pub(crate) gitlab_signing_token: Option<String>,
+    #[serde(default)]
+    pub(crate) gitlab_clear_signing_token: bool,
     #[serde(default)]
     pub(crate) icon: Option<String>,
     #[serde(default)]
@@ -81,8 +88,32 @@ pub(crate) fn generated_slug(name: &str, id: Uuid) -> String {
 }
 pub(crate) fn valid_route(input: &RouteInput) -> Result<()> {
     payload_rules::validate_rules(&input.payload_rules)?;
-    if !matches!(input.source_kind.as_str(), "generic" | "github") {
+    if !matches!(input.source_kind.as_str(), "generic" | "github" | "gitlab") {
         return Err(anyhow!("Unknown webhook source"));
+    }
+    if let Some(token) = input
+        .gitlab_signing_token
+        .as_deref()
+        .filter(|value| !value.is_empty())
+    {
+        if input.source_kind != "gitlab"
+            || token.len() > 128
+            || !token.starts_with("whsec_")
+            || base64::engine::general_purpose::STANDARD
+                .decode(&token[6..])
+                .map_or(true, |key| key.len() != 32)
+        {
+            return Err(anyhow!("Invalid GitLab signing token"));
+        }
+    }
+    if input.gitlab_clear_signing_token
+        && (input.source_kind != "gitlab"
+            || input
+                .gitlab_signing_token
+                .as_deref()
+                .is_some_and(|value| !value.is_empty()))
+    {
+        return Err(anyhow!("Invalid GitLab signing token change"));
     }
     recipient_rules::validate(
         &input.recipient_rules,
@@ -159,7 +190,7 @@ pub(crate) async fn routes(
         .execute(&mut *tx)
         .await
         .map_err(db_error)?;
-    let rows=sqlx::query_as::<_,Route>("SELECT id,name,slug,enabled,min_priority,required_tag,icon,message_template_id AS template_id,payload_rules,source_kind,recipient_rules,rate_limit_per_minute,delivery_settings,created_at FROM routes WHERE ($1 OR owner_user_id=$2 OR relay_route_view(id,$2)) ORDER BY created_at DESC").bind(actor.role == "admin").bind(actor.id).fetch_all(&mut *tx).await.map_err(db_error)?;
+    let rows=sqlx::query_as::<_,Route>("SELECT id,name,slug,enabled,min_priority,required_tag,icon,message_template_id AS template_id,payload_rules,source_kind,recipient_rules,gitlab_config ? 'signing_token' AS gitlab_signing_configured,gitlab_config ? 'webhook_secret' AS gitlab_legacy_configured,rate_limit_per_minute,delivery_settings,created_at FROM routes WHERE ($1 OR owner_user_id=$2 OR relay_route_view(id,$2)) ORDER BY created_at DESC").bind(actor.role == "admin").bind(actor.id).fetch_all(&mut *tx).await.map_err(db_error)?;
     let mut out = Vec::new();
     for mut route in rows {
         let mut ids: Vec<(Uuid,)> =
@@ -247,8 +278,26 @@ pub(crate) async fn create_route(
     } else {
         json!({})
     };
-    sqlx::query("UPDATE routes SET source_kind=$2,recipient_rules=$3,github_config=$4,github_secrets_encrypted=$5 WHERE id=$1")
-        .bind(id).bind(&input.source_kind).bind(json!(input.recipient_rules)).bind(github_config).bind(secrets::enabled() && input.source_kind=="github")
+    let gitlab_config = if input.source_kind == "gitlab" {
+        let mut config = json!({"webhook_secret":token});
+        if let Some(signing_token) = input
+            .gitlab_signing_token
+            .as_deref()
+            .filter(|value| !value.is_empty())
+        {
+            config["signing_token"] = json!(signing_token);
+        }
+        secrets::seal_config(id, "gitlab", &config).map_err(|_| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Unable to protect GitLab webhook secret",
+            )
+        })?
+    } else {
+        json!({})
+    };
+    sqlx::query("UPDATE routes SET source_kind=$2,recipient_rules=$3,github_config=$4,github_secrets_encrypted=$5,gitlab_config=$6,gitlab_secrets_encrypted=$7 WHERE id=$1")
+        .bind(id).bind(&input.source_kind).bind(json!(input.recipient_rules)).bind(github_config).bind(secrets::enabled() && input.source_kind=="github").bind(gitlab_config).bind(secrets::enabled() && input.source_kind=="gitlab")
         .execute(&mut *tx).await.map_err(db_error)?;
     for cid in input.channel_ids {
         sqlx::query("INSERT INTO route_channels(route_id,channel_id) VALUES($1,$2)")
@@ -271,7 +320,7 @@ pub(crate) async fn create_route(
         .map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
     Ok(Json(
-        json!({"id":id,"token":token,"slug":slug,"route_name":input.name,"endpoint":format!("/h/{slug}"),"github_endpoint":format!("/github/{slug}"),"source_kind":input.source_kind}),
+        json!({"id":id,"token":token,"slug":slug,"route_name":input.name,"endpoint":format!("/h/{slug}"),"github_endpoint":format!("/github/{slug}"),"gitlab_endpoint":format!("/gitlab/{slug}"),"source_kind":input.source_kind}),
     ))
 }
 pub(crate) async fn update_route(
@@ -338,6 +387,57 @@ pub(crate) async fn update_route_in(
                 StatusCode::BAD_REQUEST,
                 "Rotate the route key before enabling GitHub webhooks",
             ));
+        }
+    }
+    if input.source_kind == "gitlab" {
+        let (stored, encrypted): (Value, bool) =
+            sqlx::query_as("SELECT gitlab_config,gitlab_secrets_encrypted FROM routes WHERE id=$1")
+                .bind(id)
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(db_error)?;
+        let mut config = secrets::open_config(id, "gitlab", &stored, encrypted).map_err(|_| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Unable to read GitLab webhook secret",
+            )
+        })?;
+        if let Some(signing_token) = input
+            .gitlab_signing_token
+            .as_deref()
+            .filter(|value| !value.is_empty())
+        {
+            config["signing_token"] = json!(signing_token);
+        } else if input.gitlab_clear_signing_token {
+            config
+                .as_object_mut()
+                .expect("GitLab configuration is an object")
+                .remove("signing_token");
+        }
+        if input
+            .gitlab_signing_token
+            .as_deref()
+            .is_some_and(|value| !value.is_empty())
+            || input.gitlab_clear_signing_token
+        {
+            let sealed = secrets::seal_config(id, "gitlab", &config).map_err(|_| {
+                err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Unable to protect GitLab signing token",
+                )
+            })?;
+            sqlx::query(
+                "UPDATE routes SET gitlab_config=$2,gitlab_secrets_encrypted=$3 WHERE id=$1",
+            )
+            .bind(id)
+            .bind(sealed)
+            .bind(secrets::enabled())
+            .execute(&mut **tx)
+            .await
+            .map_err(db_error)?;
+        }
+        if config.get("webhook_secret").is_none() && config.get("signing_token").is_none() {
+            return Err(err(StatusCode::BAD_REQUEST,"Rotate the route key or set a GitLab signing token before enabling GitLab webhooks"));
         }
     }
     sqlx::query("DELETE FROM route_channels WHERE route_id=$1")
@@ -415,11 +515,33 @@ pub(crate) async fn rotate_route(
                 "Unable to protect GitHub webhook secret",
             )
         })?;
+    let (stored, encrypted): (Value, bool) =
+        sqlx::query_as("SELECT gitlab_config,gitlab_secrets_encrypted FROM routes WHERE id=$1")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db_error)?;
+    let mut gitlab_config =
+        secrets::open_config(id, "gitlab", &stored, encrypted).map_err(|_| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Unable to read GitLab webhook secret",
+            )
+        })?;
+    gitlab_config["webhook_secret"] = json!(token);
+    let gitlab_config = secrets::seal_config(id, "gitlab", &gitlab_config).map_err(|_| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Unable to protect GitLab webhook secret",
+        )
+    })?;
     let result: Option<(String, String, String)> =
-        sqlx::query_as("UPDATE routes SET token_hash=$2,github_config=$3,github_secrets_encrypted=$4 WHERE id=$1 RETURNING slug,name,source_kind")
+        sqlx::query_as("UPDATE routes SET token_hash=$2,github_config=$3,github_secrets_encrypted=$4,gitlab_config=$5,gitlab_secrets_encrypted=$6 WHERE id=$1 RETURNING slug,name,source_kind")
             .bind(id)
             .bind(hash(&token))
             .bind(github_config)
+            .bind(secrets::enabled())
+            .bind(gitlab_config)
             .bind(secrets::enabled())
             .fetch_optional(&mut *tx)
             .await
@@ -431,6 +553,6 @@ pub(crate) async fn rotate_route(
         .map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
     Ok(Json(
-        json!({"token":token,"route_name":name,"endpoint":format!("/h/{slug}"),"github_endpoint":format!("/github/{slug}"),"source_kind":source_kind}),
+        json!({"token":token,"route_name":name,"endpoint":format!("/h/{slug}"),"github_endpoint":format!("/github/{slug}"),"gitlab_endpoint":format!("/gitlab/{slug}"),"source_kind":source_kind}),
     ))
 }
