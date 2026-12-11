@@ -87,15 +87,15 @@ with sync_playwright() as p:
   assert invalid.status==400 and 'suite' in invalid.json()['fields']
   page.get_by_role('button',name='Account menu',exact=True).click();page.locator('.profile-dropdown').get_by_role('button',name='My profile',exact=True).click()
   personal=page.locator('.personal-alerts')
-  expect(personal.get_by_role('button',name='Save delivery alerts',exact=True)).to_be_visible()
+  expect(personal.get_by_role('button',name='Save changes',exact=True)).to_be_visible()
   settings=page.request.get(BASE+'/api/auth/delivery-alerts',headers={'X-Relay-Client':'web'}).json()['policy']
-  personal.get_by_label('Receive delivery failure alerts',exact=True).check()
+  personal.get_by_label('Receive delivery alerts',exact=True).check()
   personal.get_by_role('button',name='Choose alert recipients',exact=True).click()
   picker=page.get_by_role('dialog',name='Choose alert recipients',exact=True)
   picker.get_by_label('Search recipients',exact=True).fill('082 UI independent alerts');picker.get_by_label('082 UI independent alerts',exact=True).check();picker.get_by_role('button',name='Done',exact=True).click()
-  personal.get_by_label('When to notify',exact=True).select_option('final')
+  personal.get_by_label('Delivery status',exact=True).select_option('final')
   with page.expect_response(lambda r:r.url.endswith('/api/auth/delivery-alerts') and r.request.method=='PUT') as saved:
-   personal.get_by_role('button',name='Save delivery alerts',exact=True).click()
+   personal.get_by_role('button',name='Save changes',exact=True).click()
   assert saved.value.ok
   personal.get_by_role('button',name='Send test alert',exact=True).click()
   expect(personal).to_contain_text('Test alert queued')
