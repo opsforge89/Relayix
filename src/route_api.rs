@@ -91,12 +91,28 @@ pub(crate) fn valid_route(input: &RouteInput) -> Result<()> {
     if !matches!(input.source_kind.as_str(), "generic" | "github" | "gitlab") {
         return Err(anyhow!("Unknown webhook source"));
     }
-    if let Some(token) = input.gitlab_signing_token.as_deref().filter(|value| !value.is_empty()) {
-        if input.source_kind != "gitlab" || token.len() > 128 || !token.starts_with("whsec_") || base64::engine::general_purpose::STANDARD.decode(&token[6..]).map_or(true, |key| key.len() != 32) {
+    if let Some(token) = input
+        .gitlab_signing_token
+        .as_deref()
+        .filter(|value| !value.is_empty())
+    {
+        if input.source_kind != "gitlab"
+            || token.len() > 128
+            || !token.starts_with("whsec_")
+            || base64::engine::general_purpose::STANDARD
+                .decode(&token[6..])
+                .map_or(true, |key| key.len() != 32)
+        {
             return Err(anyhow!("Invalid GitLab signing token"));
         }
     }
-    if input.gitlab_clear_signing_token && (input.source_kind != "gitlab" || input.gitlab_signing_token.as_deref().is_some_and(|value| !value.is_empty())) {
+    if input.gitlab_clear_signing_token
+        && (input.source_kind != "gitlab"
+            || input
+                .gitlab_signing_token
+                .as_deref()
+                .is_some_and(|value| !value.is_empty()))
+    {
         return Err(anyhow!("Invalid GitLab signing token change"));
     }
     recipient_rules::validate(
@@ -263,10 +279,23 @@ pub(crate) async fn create_route(
         json!({})
     };
     let gitlab_config = if input.source_kind == "gitlab" {
-        let mut config=json!({"webhook_secret":token});
-        if let Some(signing_token)=input.gitlab_signing_token.as_deref().filter(|value| !value.is_empty()) { config["signing_token"]=json!(signing_token); }
-        secrets::seal_config(id, "gitlab", &config).map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR,"Unable to protect GitLab webhook secret"))?
-    } else { json!({}) };
+        let mut config = json!({"webhook_secret":token});
+        if let Some(signing_token) = input
+            .gitlab_signing_token
+            .as_deref()
+            .filter(|value| !value.is_empty())
+        {
+            config["signing_token"] = json!(signing_token);
+        }
+        secrets::seal_config(id, "gitlab", &config).map_err(|_| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Unable to protect GitLab webhook secret",
+            )
+        })?
+    } else {
+        json!({})
+    };
     sqlx::query("UPDATE routes SET source_kind=$2,recipient_rules=$3,github_config=$4,github_secrets_encrypted=$5,gitlab_config=$6,gitlab_secrets_encrypted=$7 WHERE id=$1")
         .bind(id).bind(&input.source_kind).bind(json!(input.recipient_rules)).bind(github_config).bind(secrets::enabled() && input.source_kind=="github").bind(gitlab_config).bind(secrets::enabled() && input.source_kind=="gitlab")
         .execute(&mut *tx).await.map_err(db_error)?;
@@ -361,20 +390,55 @@ pub(crate) async fn update_route_in(
         }
     }
     if input.source_kind == "gitlab" {
-        let (stored, encrypted): (Value, bool) = sqlx::query_as("SELECT gitlab_config,gitlab_secrets_encrypted FROM routes WHERE id=$1")
-            .bind(id).fetch_one(&mut **tx).await.map_err(db_error)?;
-        let mut config=secrets::open_config(id,"gitlab",&stored,encrypted).map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR,"Unable to read GitLab webhook secret"))?;
-        if let Some(signing_token)=input.gitlab_signing_token.as_deref().filter(|value| !value.is_empty()) {
-            config["signing_token"]=json!(signing_token);
+        let (stored, encrypted): (Value, bool) =
+            sqlx::query_as("SELECT gitlab_config,gitlab_secrets_encrypted FROM routes WHERE id=$1")
+                .bind(id)
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(db_error)?;
+        let mut config = secrets::open_config(id, "gitlab", &stored, encrypted).map_err(|_| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Unable to read GitLab webhook secret",
+            )
+        })?;
+        if let Some(signing_token) = input
+            .gitlab_signing_token
+            .as_deref()
+            .filter(|value| !value.is_empty())
+        {
+            config["signing_token"] = json!(signing_token);
         } else if input.gitlab_clear_signing_token {
-            config.as_object_mut().expect("GitLab configuration is an object").remove("signing_token");
+            config
+                .as_object_mut()
+                .expect("GitLab configuration is an object")
+                .remove("signing_token");
         }
-        if input.gitlab_signing_token.as_deref().is_some_and(|value| !value.is_empty()) || input.gitlab_clear_signing_token {
-            let sealed=secrets::seal_config(id,"gitlab",&config).map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR,"Unable to protect GitLab signing token"))?;
-            sqlx::query("UPDATE routes SET gitlab_config=$2,gitlab_secrets_encrypted=$3 WHERE id=$1")
-                .bind(id).bind(sealed).bind(secrets::enabled()).execute(&mut **tx).await.map_err(db_error)?;
+        if input
+            .gitlab_signing_token
+            .as_deref()
+            .is_some_and(|value| !value.is_empty())
+            || input.gitlab_clear_signing_token
+        {
+            let sealed = secrets::seal_config(id, "gitlab", &config).map_err(|_| {
+                err(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "Unable to protect GitLab signing token",
+                )
+            })?;
+            sqlx::query(
+                "UPDATE routes SET gitlab_config=$2,gitlab_secrets_encrypted=$3 WHERE id=$1",
+            )
+            .bind(id)
+            .bind(sealed)
+            .bind(secrets::enabled())
+            .execute(&mut **tx)
+            .await
+            .map_err(db_error)?;
         }
-        if config.get("webhook_secret").is_none() && config.get("signing_token").is_none() { return Err(err(StatusCode::BAD_REQUEST,"Rotate the route key or set a GitLab signing token before enabling GitLab webhooks")); }
+        if config.get("webhook_secret").is_none() && config.get("signing_token").is_none() {
+            return Err(err(StatusCode::BAD_REQUEST,"Rotate the route key or set a GitLab signing token before enabling GitLab webhooks"));
+        }
     }
     sqlx::query("DELETE FROM route_channels WHERE route_id=$1")
         .bind(id)
@@ -451,11 +515,26 @@ pub(crate) async fn rotate_route(
                 "Unable to protect GitHub webhook secret",
             )
         })?;
-    let (stored, encrypted): (Value, bool) = sqlx::query_as("SELECT gitlab_config,gitlab_secrets_encrypted FROM routes WHERE id=$1")
-        .bind(id).fetch_one(&mut *tx).await.map_err(db_error)?;
-    let mut gitlab_config=secrets::open_config(id,"gitlab",&stored,encrypted).map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR,"Unable to read GitLab webhook secret"))?;
-    gitlab_config["webhook_secret"]=json!(token);
-    let gitlab_config=secrets::seal_config(id,"gitlab",&gitlab_config).map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR,"Unable to protect GitLab webhook secret"))?;
+    let (stored, encrypted): (Value, bool) =
+        sqlx::query_as("SELECT gitlab_config,gitlab_secrets_encrypted FROM routes WHERE id=$1")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db_error)?;
+    let mut gitlab_config =
+        secrets::open_config(id, "gitlab", &stored, encrypted).map_err(|_| {
+            err(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Unable to read GitLab webhook secret",
+            )
+        })?;
+    gitlab_config["webhook_secret"] = json!(token);
+    let gitlab_config = secrets::seal_config(id, "gitlab", &gitlab_config).map_err(|_| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Unable to protect GitLab webhook secret",
+        )
+    })?;
     let result: Option<(String, String, String)> =
         sqlx::query_as("UPDATE routes SET token_hash=$2,github_config=$3,github_secrets_encrypted=$4,gitlab_config=$5,gitlab_secrets_encrypted=$6 WHERE id=$1 RETURNING slug,name,source_kind")
             .bind(id)

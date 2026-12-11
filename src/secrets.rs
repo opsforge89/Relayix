@@ -263,12 +263,25 @@ async fn rewrite(
         }
         for (id, cfg, encrypted) in rows {
             cursor = Some(id);
-            let plain = if encrypted { transform(source, id, "gitlab", &cfg, true)? } else { cfg.clone() };
-            let legacy = ["webhook_secret", "signing_token"].iter().filter_map(|field| cfg.get(*field)).filter_map(Value::as_str).any(|value| !current(value, target));
+            let plain = if encrypted {
+                transform(source, id, "gitlab", &cfg, true)?
+            } else {
+                cfg.clone()
+            };
+            let legacy = ["webhook_secret", "signing_token"]
+                .iter()
+                .filter_map(|field| cfg.get(*field))
+                .filter_map(Value::as_str)
+                .any(|value| !current(value, target));
             if !encrypted || source != target || legacy {
                 let sealed = transform(target, id, "gitlab", &plain, false)?;
-                sqlx::query("UPDATE routes SET gitlab_config=$2,gitlab_secrets_encrypted=true WHERE id=$1")
-                    .bind(id).bind(sealed).execute(&mut **tx).await?;
+                sqlx::query(
+                    "UPDATE routes SET gitlab_config=$2,gitlab_secrets_encrypted=true WHERE id=$1",
+                )
+                .bind(id)
+                .bind(sealed)
+                .execute(&mut **tx)
+                .await?;
                 count += 1;
             }
         }
