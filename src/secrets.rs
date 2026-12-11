@@ -112,7 +112,7 @@ fn protected() -> impl Iterator<Item = &'static str> {
     providers::SECRET_FIELDS
         .iter()
         .copied()
-        .chain(std::iter::once("body_template"))
+        .chain(["body_template", "signing_token"])
 }
 fn canonical(value: &Value) -> Value {
     match value {
@@ -256,6 +256,25 @@ async fn rewrite(
     }
     cursor = None;
     loop {
+        let rows: Vec<(Uuid, Value, bool)> = sqlx::query_as("SELECT id,gitlab_config,gitlab_secrets_encrypted FROM routes WHERE (gitlab_config ? 'webhook_secret' OR gitlab_config ? 'signing_token') AND ($1::uuid IS NULL OR id>$1) ORDER BY id FOR UPDATE LIMIT 500")
+            .bind(cursor).fetch_all(&mut **tx).await?;
+        if rows.is_empty() {
+            break;
+        }
+        for (id, cfg, encrypted) in rows {
+            cursor = Some(id);
+            let plain = if encrypted { transform(source, id, "gitlab", &cfg, true)? } else { cfg.clone() };
+            let legacy = ["webhook_secret", "signing_token"].iter().filter_map(|field| cfg.get(*field)).filter_map(Value::as_str).any(|value| !current(value, target));
+            if !encrypted || source != target || legacy {
+                let sealed = transform(target, id, "gitlab", &plain, false)?;
+                sqlx::query("UPDATE routes SET gitlab_config=$2,gitlab_secrets_encrypted=true WHERE id=$1")
+                    .bind(id).bind(sealed).execute(&mut **tx).await?;
+                count += 1;
+            }
+        }
+    }
+    cursor = None;
+    loop {
         let rows:Vec<(Uuid,Option<String>,Option<String>,bool)>=sqlx::query_as("SELECT user_id,secret,pending_secret,secrets_encrypted FROM user_totp WHERE $1::uuid IS NULL OR user_id>$1 ORDER BY user_id FOR UPDATE LIMIT 500").bind(cursor).fetch_all(&mut **tx).await?;
         if rows.is_empty() {
             break;
@@ -322,7 +341,7 @@ pub async fn migrate(db: &PgPool) -> Result<()> {
             .fetch_optional(&mut *tx)
             .await?;
     if !enabled() {
-        let encrypted:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM channels WHERE secrets_encrypted) OR EXISTS(SELECT 1 FROM routes WHERE github_secrets_encrypted) OR EXISTS(SELECT 1 FROM user_totp WHERE secrets_encrypted)").fetch_one(&mut *tx).await?;
+        let encrypted:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM channels WHERE secrets_encrypted) OR EXISTS(SELECT 1 FROM routes WHERE github_secrets_encrypted OR gitlab_secrets_encrypted) OR EXISTS(SELECT 1 FROM user_totp WHERE secrets_encrypted)").fetch_one(&mut *tx).await?;
         if check.is_some() || encrypted {
             return Err(anyhow!(
                 "SECRETS_KEY is required; encrypted credentials were preserved"

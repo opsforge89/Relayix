@@ -39,6 +39,7 @@ docker build -f tests/browser.Dockerfile -t "$RELAYIX_TEST_BROWSER_IMAGE" tests
 "${compose[@]}" run --rm browser python /tests/resource_details_browser.py
 "${compose[@]}" run --rm browser python /tests/resource_discovery_browser.py
 "${compose[@]}" run --rm browser python /tests/github_rules_browser.py
+"${compose[@]}" run --rm browser python /tests/gitlab_rules_browser.py
 "${compose[@]}" run --rm browser
 
 "${compose[@]}" run --rm browser python /tests/release_082_browser.py

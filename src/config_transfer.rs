@@ -155,6 +155,8 @@ fn validate(bundle: &Bundle) -> Result<()> {
             template_id: None,
             payload_rules: route.payload_rules.clone(),
             source_kind: route.source_kind.clone(),
+            gitlab_signing_token: None,
+            gitlab_clear_signing_token: false,
             recipient_rules: route.recipient_rules.clone(),
             channel_ids: route.channel_keys.clone(),
             fallback_channel_ids: route.fallback_channel_keys.clone(),

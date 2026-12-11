@@ -327,6 +327,8 @@ def main():
     verify(api, Client())
     from github_rules import verify as verify_github_rules
     verify_github_rules(api, Client())
+    from gitlab_rules import verify as verify_gitlab_rules
+    verify_gitlab_rules(api, Client())
     from operations import verify as verify_operations
     verify_operations(api, Client())
     from tables import verify as verify_tables

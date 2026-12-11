@@ -7,6 +7,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     Json,
 };
+use base64::Engine;
 use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::Digest;
@@ -30,6 +31,8 @@ struct Endpoint {
     source_kind: String,
     github_config: Value,
     github_secrets_encrypted: bool,
+    gitlab_config: Value,
+    gitlab_secrets_encrypted: bool,
 }
 
 struct Event {
@@ -576,12 +579,12 @@ pub async fn ingest(
     response
 }
 
-fn github_signature(secret: &str, body: &[u8]) -> String {
+fn hmac_sha256(secret: &[u8], body: &[u8]) -> [u8; 32] {
     let mut key = [0u8; 64];
     if secret.len() > key.len() {
-        key[..32].copy_from_slice(&sha2::Sha256::digest(secret.as_bytes()));
+        key[..32].copy_from_slice(&sha2::Sha256::digest(secret));
     } else {
-        key[..secret.len()].copy_from_slice(secret.as_bytes());
+        key[..secret.len()].copy_from_slice(secret);
     }
     let mut inner = [0x36u8; 64];
     let mut outer = [0x5cu8; 64];
@@ -596,7 +599,14 @@ fn github_signature(secret: &str, body: &[u8]) -> String {
     let mut digest = sha2::Sha256::new();
     digest.update(outer);
     digest.update(inner_hash);
-    format!("sha256={}", hex::encode(digest.finalize()))
+    let result = digest.finalize();
+    let mut output = [0u8; 32];
+    output.copy_from_slice(&result);
+    output
+}
+
+fn github_signature(secret: &str, body: &[u8]) -> String {
+    format!("sha256={}", hex::encode(hmac_sha256(secret.as_bytes(), body)))
 }
 
 pub async fn ingest_github(
@@ -623,7 +633,7 @@ async fn ingest_github_inner(
     headers: HeaderMap,
     body: axum::body::Bytes,
 ) -> ApiResult<Value> {
-    let endpoint = sqlx::query_as::<_, Endpoint>("SELECT id,name,enabled,min_priority,required_tag,token_hash,message_template_id AS template_id,payload_rules,rate_limit_per_minute,delivery_settings,recipient_rules,source_kind,github_config,github_secrets_encrypted FROM routes WHERE slug=$1")
+    let endpoint = sqlx::query_as::<_, Endpoint>("SELECT id,name,enabled,min_priority,required_tag,token_hash,message_template_id AS template_id,payload_rules,rate_limit_per_minute,delivery_settings,recipient_rules,source_kind,github_config,github_secrets_encrypted,gitlab_config,gitlab_secrets_encrypted FROM routes WHERE slug=$1")
         .bind(&slug).fetch_optional(&s.db).await.map_err(db_error)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND,"Unknown route"))?;
     if endpoint.source_kind != "github" {
@@ -769,6 +779,78 @@ async fn ingest_github_inner(
     .await
 }
 
+pub async fn ingest_gitlab(
+    State(s): State<AppState>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let mut response = ingest_gitlab_inner(s, slug, headers, body).await.into_response();
+    if response.status() == StatusCode::TOO_MANY_REQUESTS {
+        response.headers_mut().insert("retry-after", axum::http::HeaderValue::from_static("60"));
+    }
+    response
+}
+
+async fn ingest_gitlab_inner(s: AppState, slug: String, headers: HeaderMap, body: axum::body::Bytes) -> ApiResult<Value> {
+    let endpoint = sqlx::query_as::<_, Endpoint>("SELECT id,name,enabled,min_priority,required_tag,token_hash,message_template_id AS template_id,payload_rules,rate_limit_per_minute,delivery_settings,recipient_rules,source_kind,github_config,github_secrets_encrypted,gitlab_config,gitlab_secrets_encrypted FROM routes WHERE slug=$1")
+        .bind(&slug).fetch_optional(&s.db).await.map_err(db_error)?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND,"Unknown route"))?;
+    if endpoint.source_kind != "gitlab" { return Err(err(StatusCode::NOT_FOUND,"Unknown GitLab route")); }
+    let config=crate::secrets::open_config(endpoint.id,"gitlab",&endpoint.gitlab_config,endpoint.gitlab_secrets_encrypted)
+        .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR,"Unable to read GitLab webhook secret"))?;
+    let header=|name| headers.get(name).and_then(|value| value.to_str().ok()).unwrap_or("");
+    let message_id=header("webhook-id");
+    if let Some(token)=config.get("signing_token").and_then(Value::as_str) {
+        let timestamp=header("webhook-timestamp");
+        let seconds=timestamp.parse::<i64>().map_err(|_| err(StatusCode::UNAUTHORIZED,"Invalid GitLab webhook timestamp"))?;
+        if message_id.is_empty() || message_id.len()>128 || !message_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte==b'-') || Timestamp::now().unix_timestamp().abs_diff(seconds)>300 {
+            return Err(err(StatusCode::UNAUTHORIZED,"Invalid GitLab webhook timestamp or ID"));
+        }
+        let key=base64::engine::general_purpose::STANDARD.decode(token.strip_prefix("whsec_").unwrap_or(""))
+            .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR,"Invalid stored GitLab signing token"))?;
+        let mut signed=Vec::with_capacity(message_id.len()+timestamp.len()+body.len()+2);
+        signed.extend_from_slice(message_id.as_bytes());signed.push(b'.');signed.extend_from_slice(timestamp.as_bytes());signed.push(b'.');signed.extend_from_slice(&body);
+        let expected=format!("v1,{}",base64::engine::general_purpose::STANDARD.encode(hmac_sha256(&key,&signed)));
+        let valid=header("webhook-signature").split_ascii_whitespace().any(|signature| signature.len()==expected.len() && bool::from(signature.as_bytes().ct_eq(expected.as_bytes())));
+        if !valid { return Err(err(StatusCode::UNAUTHORIZED,"Invalid GitLab webhook signature")); }
+    } else {
+        let secret=config.get("webhook_secret").and_then(Value::as_str).ok_or_else(|| err(StatusCode::INTERNAL_SERVER_ERROR,"GitLab webhook secret is not configured"))?;
+        let supplied=header("x-gitlab-token");
+        if supplied.len()!=secret.len() || !bool::from(supplied.as_bytes().ct_eq(secret.as_bytes())) {
+            return Err(err(StatusCode::UNAUTHORIZED,"Invalid GitLab webhook token"));
+        }
+    }
+    let event=header("x-gitlab-event");
+    let event_name=event.strip_suffix(" Hook").ok_or_else(|| err(StatusCode::BAD_REQUEST,"Invalid GitLab event type"))?;
+    if event_name.is_empty() || event_name.len()>100 || !event_name.bytes().all(|byte| byte.is_ascii_alphabetic() || byte==b' ') {
+        return Err(err(StatusCode::BAD_REQUEST,"Invalid GitLab event type"));
+    }
+    let event_type=event_name.to_ascii_lowercase().replace(' ',"_");
+    let delivery=if !message_id.is_empty() { message_id } else if !header("idempotency-key").is_empty() { header("idempotency-key") } else { header("x-gitlab-event-uuid") };
+    if delivery.is_empty() || delivery.len()>128 || !delivery.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte==b'-') {
+        return Err(err(StatusCode::BAD_REQUEST,"Invalid GitLab delivery ID"));
+    }
+    let original: Value=serde_json::from_slice(&body).map_err(|_| err(StatusCode::BAD_REQUEST,"Invalid GitLab JSON payload"))?;
+    if !original.is_object() { return Err(err(StatusCode::BAD_REQUEST,"GitLab payload must be a JSON object")); }
+    let action=original.pointer("/object_attributes/action").or_else(|| original.pointer("/object_attributes/status")).and_then(Value::as_str).unwrap_or("");
+    let repository=original.pointer("/project/path_with_namespace").or_else(|| original.pointer("/repository/path_with_namespace")).and_then(Value::as_str).unwrap_or("");
+    let subject=match event_type.as_str() {
+        "merge_request"=>original.pointer("/object_attributes/title"),
+        "release"=>original.get("name").or_else(||original.get("tag")),
+        "push"=>original.pointer("/commits/0/message"),
+        "tag_push"=>original.get("ref"),
+        _=>original.pointer("/object_attributes/name"),
+    }.and_then(Value::as_str).unwrap_or("");
+    let title=format!("GitLab {event_type}{}{}",if repository.is_empty(){String::new()}else{format!(" · {repository}")},if action.is_empty(){String::new()}else{format!(" · {action}")});
+    let url=original.pointer("/object_attributes/url").or_else(||original.pointer("/project/web_url")).and_then(Value::as_str).unwrap_or("");
+    let message=format!("{}{}",if subject.is_empty(){title.as_str()}else{subject},if url.is_empty(){String::new()}else{format!("\n{url}")});
+    let normalized=json!({"title":title,"message":message,"priority":3,"event_type":event_type,"action":action,"repository":repository,"gitlab":original});
+    let schedule=crate::delivery_policy::Schedule::parse(&headers).map_err(|e| err(StatusCode::BAD_REQUEST,e))?;
+    enqueue(&s,endpoint,normalized,false,None,Some(hash(delivery)),Submission{schedule,files:vec![]}).await
+}
+
 async fn ingest_inner(
     State(s): State<AppState>,
     Path(slug): Path<String>,
@@ -814,7 +896,7 @@ async fn upload_endpoint(
     headers: &HeaderMap,
 ) -> std::result::Result<Endpoint, (StatusCode, Json<Value>)> {
     let endpoint = sqlx::query_as::<_, Endpoint>(
-        "SELECT id,name,enabled,min_priority,required_tag,token_hash,message_template_id AS template_id,payload_rules,rate_limit_per_minute,delivery_settings,recipient_rules,source_kind,github_config,github_secrets_encrypted FROM routes WHERE slug=$1")
+        "SELECT id,name,enabled,min_priority,required_tag,token_hash,message_template_id AS template_id,payload_rules,rate_limit_per_minute,delivery_settings,recipient_rules,source_kind,github_config,github_secrets_encrypted,gitlab_config,gitlab_secrets_encrypted FROM routes WHERE slug=$1")
         .bind(slug).fetch_optional(&s.db).await.map_err(db_error)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "Unknown route"))?;
     let supplied = headers
@@ -917,7 +999,7 @@ pub async fn test_route(
     let actor = auth::authenticated(&headers, &s).await?;
     crate::access::route_recipients(&s.db, &actor, id).await?;
     let endpoint = sqlx::query_as::<_, Endpoint>(
-        "SELECT id,name,enabled,min_priority,required_tag,token_hash,message_template_id AS template_id,payload_rules,rate_limit_per_minute,delivery_settings,recipient_rules,source_kind,github_config,github_secrets_encrypted FROM routes WHERE id=$1")
+        "SELECT id,name,enabled,min_priority,required_tag,token_hash,message_template_id AS template_id,payload_rules,rate_limit_per_minute,delivery_settings,recipient_rules,source_kind,github_config,github_secrets_encrypted,gitlab_config,gitlab_secrets_encrypted FROM routes WHERE id=$1")
         .bind(id).fetch_optional(&s.db).await.map_err(db_error)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "Route not found"))?;
     let schedule = crate::delivery_policy::Schedule::parse(&headers)
@@ -945,7 +1027,7 @@ pub async fn preview_route(
 ) -> ApiResult<Value> {
     let principal = auth::authenticated(&headers, &s).await?;
     crate::access::route_recipients(&s.db, &principal, id).await?;
-    let endpoint=sqlx::query_as::<_,Endpoint>("SELECT id,name,enabled,min_priority,required_tag,token_hash,message_template_id AS template_id,payload_rules,rate_limit_per_minute,delivery_settings,recipient_rules,source_kind,github_config,github_secrets_encrypted FROM routes WHERE id=$1")
+    let endpoint=sqlx::query_as::<_,Endpoint>("SELECT id,name,enabled,min_priority,required_tag,token_hash,message_template_id AS template_id,payload_rules,rate_limit_per_minute,delivery_settings,recipient_rules,source_kind,github_config,github_secrets_encrypted,gitlab_config,gitlab_secrets_encrypted FROM routes WHERE id=$1")
         .bind(id).fetch_optional(&s.db).await.map_err(db_error)?.ok_or_else(||err(StatusCode::NOT_FOUND,"Route not found"))?;
     let schedule = crate::delivery_policy::Schedule::parse(&headers)
         .map_err(|e| err(StatusCode::BAD_REQUEST, e))?;
@@ -983,6 +1065,8 @@ mod tests {
             source_kind: "generic".into(),
             github_config: json!({}),
             github_secrets_encrypted: false,
+            gitlab_config: json!({}),
+            gitlab_secrets_encrypted: false,
         }
     }
     #[test]
