@@ -182,7 +182,7 @@ pub async fn export(State(s): State<AppState>, h: HeaderMap) -> ApiResult<Bundle
         .fetch_all(&mut *tx)
         .await
         .map_err(db_error)?;
-    let routes: Vec<Route> = sqlx::query_as("SELECT id,name,slug,enabled,min_priority,required_tag,icon,message_template_id AS template_id,payload_rules,source_kind,recipient_rules,rate_limit_per_minute,delivery_settings,created_at FROM routes ORDER BY id LIMIT 501").fetch_all(&mut *tx).await.map_err(db_error)?;
+    let routes: Vec<Route> = sqlx::query_as("SELECT id,name,slug,enabled,min_priority,required_tag,icon,message_template_id AS template_id,payload_rules,source_kind,recipient_rules,gitlab_config ? 'signing_token' AS gitlab_signing_configured,gitlab_config ? 'webhook_secret' AS gitlab_legacy_configured,rate_limit_per_minute,delivery_settings,created_at FROM routes ORDER BY id LIMIT 501").fetch_all(&mut *tx).await.map_err(db_error)?;
     let mut bundle = Bundle {
         schema_version: 1,
         channels: Vec::new(),
